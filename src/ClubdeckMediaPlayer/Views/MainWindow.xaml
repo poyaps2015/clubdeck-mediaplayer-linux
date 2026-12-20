@@ -1,0 +1,298 @@
+<Window x:Class="ClubdeckMediaPlayer.Views.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+ xmlns:conv="clr-namespace:ClubdeckMediaPlayer.Views.Converters"
+ Title="Clubdeck Media Player 0.9.4" Height="740" Width="1160" MinHeight="600" MinWidth="900"
+ ResizeMode="CanResize" WindowStartupLocation="CenterScreen" Background="{StaticResource WindowBackground}" UseLayoutRounding="True" SnapsToDevicePixels="True"
+ PreviewKeyDown="Window_PreviewKeyDown">
+ <Window.Resources>
+  <conv:ThumbnailPathConverter x:Key="ThumbnailPathConverter"/>
+ </Window.Resources>
+ <Grid x:Name="RootGrid" Margin="22">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Grid x:Name="HeaderPanel" Grid.Row="0" Margin="0,0,0,18">
+   <StackPanel>
+    <TextBlock Text="CLUBDECK" FontSize="11" FontWeight="Bold" Foreground="{StaticResource Accent}"/>
+    <TextBlock Text="Media Player" FontSize="28" FontWeight="SemiBold" Margin="0,3,0,0"/>
+    <TextBlock Text="Your audio &amp; video desk for Clubdeck" Foreground="{StaticResource MutedText}"/>
+   </StackPanel>
+  </Grid>
+  <Grid x:Name="BodyGrid" Grid.Row="1">
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition x:Name="PlaybackColumn" Width="2.05*"/>
+    <ColumnDefinition x:Name="SideGapColumn" Width="16"/>
+    <ColumnDefinition x:Name="SidePanelColumn" Width="1.05*"/>
+   </Grid.ColumnDefinitions>
+   <Border x:Name="PlaybackPanel" Grid.Column="0" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="15" Padding="20">
+    <Grid>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid x:Name="PlaybackHeaderPanel" Margin="0,0,0,12">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0" VerticalAlignment="Center">
+       <TextBlock Text="PLAYBACK" FontSize="10" Foreground="{StaticResource MutedText}"/>
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Text="Now playing" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        <Border x:Name="KindBadge" Background="#2A3550" CornerRadius="5" Padding="6,2" Margin="10,3,0,0" VerticalAlignment="Center">
+         <TextBlock x:Name="KindBadgeText" Text="AUDIO" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource MutedText}"/>
+        </Border>
+       </StackPanel>
+      </StackPanel>
+      <Button Grid.Column="1" x:Name="FullscreenButton" Content="⛶ Fullscreen" Click="Fullscreen_Click" Padding="10,7" Margin="0,0,4,0" VerticalAlignment="Center" ToolTip="Toggle fullscreen video (F11 toggles, Esc exits)"/>
+      <Button Grid.Column="2" Content="＋ Add media" Click="AddFiles_Click" Background="#334477" Padding="12,7" VerticalAlignment="Center"/>
+     </Grid>
+     <Border Grid.Row="1" Background="#05070B" CornerRadius="10" ClipToBounds="True" MinHeight="170">
+      <vlc:VideoView x:Name="VideoViewControl" Background="#05070B">
+       <Grid x:Name="AudioStageOverlay" Background="#121722" Cursor="Arrow">
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="10">
+         <Border Width="112" Height="112" CornerRadius="16" Background="#222D43" HorizontalAlignment="Center">
+          <TextBlock Text="♫" FontSize="58" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+         </Border>
+         <ItemsControl x:Name="EqualizerBars" Height="42" Margin="0,16,0,0" HorizontalAlignment="Center">
+          <ItemsControl.ItemsPanel>
+           <ItemsPanelTemplate><StackPanel Orientation="Horizontal" VerticalAlignment="Bottom"/></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+           <DataTemplate>
+            <Rectangle Width="5" Height="{Binding}" Margin="2,0" RadiusX="2" RadiusY="2" Fill="{StaticResource Accent}" Opacity="0.9" VerticalAlignment="Bottom"/>
+           </DataTemplate>
+          </ItemsControl.ItemTemplate>
+         </ItemsControl>
+         <TextBlock Text="AUDIO PLAYBACK" Foreground="{StaticResource MutedText}" FontSize="9" HorizontalAlignment="Center" Margin="0,8,0,0"/>
+        </StackPanel>
+       </Grid>
+      </vlc:VideoView>
+     </Border>
+     <StackPanel Grid.Row="2" Margin="0,12,0,0" HorizontalAlignment="Center">
+      <TextBlock x:Name="NowPlayingTitle" Text="Nothing playing" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <TextBlock x:Name="NowPlayingSubtitle" Text="Add a local audio or video file to begin" Foreground="{StaticResource MutedText}" FontSize="12" HorizontalAlignment="Center" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+     </StackPanel>
+     <StackPanel Grid.Row="3" Margin="0,11,0,0">
+      <Slider x:Name="SeekSlider" Minimum="0" Maximum="1" Value="0" ValueChanged="SeekSlider_ValueChanged"
+       PreviewMouseLeftButtonDown="SeekSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="SeekSlider_PreviewMouseLeftButtonUp"/>
+      <Grid><TextBlock x:Name="CurrentTimeText" Text="00:00" Foreground="{StaticResource MutedText}" FontSize="11"/>
+       <TextBlock x:Name="DurationText" Text="00:00" Foreground="{StaticResource MutedText}" FontSize="11" HorizontalAlignment="Right"/></Grid>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
+       <Button Content="⏮" Width="48" Click="Previous_Click" ToolTip="Previous"/>
+       <Button x:Name="PlayPauseButton" Content="▶ Play" Width="105" Background="{StaticResource Accent}" Click="PlayPause_Click"/>
+       <Button Content="⏹" Width="48" Click="Stop_Click" ToolTip="Stop"/>
+       <Button Content="⏭" Width="48" Click="Next_Click" ToolTip="Next"/>
+      </StackPanel>
+      <DockPanel Margin="4,10,4,0">
+       <TextBlock x:Name="VolumeText" Text="75%" Foreground="{StaticResource MutedText}" FontSize="10" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+       <Button x:Name="MuteButton" Content="🔊" Width="40" Padding="0,5" Margin="8,0" DockPanel.Dock="Right" Click="Mute_Click" ToolTip="Mute / unmute"/>
+       <TextBlock Text="VOLUME" Foreground="{StaticResource MutedText}" FontSize="10" VerticalAlignment="Center"/>
+       <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Value="75" Margin="12,0" ValueChanged="VolumeSlider_ValueChanged"/>
+      </DockPanel>
+      <StackPanel Margin="4,11,4,0">
+       <DockPanel Margin="0,0,0,5">
+        <TextBlock Text="AUDIO OUTPUT" Foreground="{StaticResource MutedText}" FontSize="10" VerticalAlignment="Center"/>
+        <Button Content="↻ Refresh" Padding="8,4" Margin="0" DockPanel.Dock="Right" Click="RefreshOutputDevices_Click"/>
+       </DockPanel>
+       <ComboBox x:Name="OutputDeviceCombo" Height="36" Padding="8,5" Background="#222D3D" Foreground="#F2F5FA"
+        BorderBrush="#364256" SelectionChanged="OutputDeviceCombo_SelectionChanged"/>
+       <TextBlock x:Name="OutputDeviceHint" Text="Select Voicemeeter Input (VAIO) to send music and video audio to the B1 bus."
+        Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="2,5,2,0"/>
+      </StackPanel>
+     </StackPanel>
+    </Grid>
+   </Border>
+   <Border x:Name="SidePanel" Grid.Column="2" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="15" Padding="12">
+    <TabControl Background="{StaticResource PanelBackground}" BorderThickness="0" Foreground="{StaticResource MainText}">
+     <TabControl.Resources>
+      <Style TargetType="{x:Type TabItem}">
+       <Setter Property="Background" Value="#3A2E405A"/>
+       <Setter Property="Foreground" Value="{StaticResource MainText}"/>
+       <Setter Property="BorderBrush" Value="#526B86A8"/>
+       <Setter Property="BorderThickness" Value="1"/>
+       <Setter Property="Padding" Value="14,8"/>
+       <Setter Property="Margin" Value="2,0,2,8"/>
+       <Setter Property="Template">
+        <Setter.Value>
+         <ControlTemplate TargetType="{x:Type TabItem}">
+          <Border x:Name="TabChrome" Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="9" Padding="{TemplateBinding Padding}">
+           <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsMouseOver" Value="True">
+            <Setter TargetName="TabChrome" Property="Background" Value="#665A7FA9"/>
+            <Setter TargetName="TabChrome" Property="BorderBrush" Value="#8BAED7EF"/>
+           </Trigger>
+           <Trigger Property="IsSelected" Value="True">
+            <Setter TargetName="TabChrome" Property="Background" Value="#704A6A98"/>
+            <Setter TargetName="TabChrome" Property="BorderBrush" Value="#9AAFD5FF"/>
+           </Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </Setter.Value>
+       </Setter>
+      </Style>
+     </TabControl.Resources>
+     <TabItem Header="PLAYLIST">
+      <Grid Margin="4,12,4,4">
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+       <StackPanel Grid.Row="0">
+        <TextBlock Text="Your playlist" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+        <Button Content="＋ Import media files" Click="AddFiles_Click" HorizontalContentAlignment="Left"/>
+        <Button Content="Clear playlist" Click="ClearPlaylist_Click" HorizontalContentAlignment="Left"/>
+        <Separator Margin="0,10"/>
+        <TextBlock Text="ONLINE MEDIA" FontSize="10" Foreground="{StaticResource MutedText}" Margin="0,0,0,7"/>
+        <TextBox x:Name="OnlineUrlBox" Height="34" Padding="8,6" Margin="0,0,0,6" ToolTip="Paste a YouTube, Instagram or X URL"/>
+        <Button Content="＋ Add link" Click="AddOnlineUrl_Click" HorizontalContentAlignment="Center"/>
+        <TextBox x:Name="OnlineSearchBox" Height="34" Padding="8,6" Margin="0,7,0,6" ToolTip="Search YouTube"/>
+        <Button Content="⌕ Search YouTube" Click="SearchOnline_Click" HorizontalContentAlignment="Center"/>
+        <TextBlock Text="Public content only. Some sites may block extraction." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="10" Margin="2,7,2,8"/>
+        <Separator Margin="0,8,0,8"/>
+        <TextBlock Text="CLUBHOUSE SMART PING" FontSize="10" Foreground="{StaticResource MutedText}" Margin="0,0,0,7"/>
+        <TextBlock Text="Room entry is triggered by fresh Pings from the exact allowed Clubhouse display names shown in Recent activities. Open the Clubdeck Media Player window, select TELEGRAM, configure Allowed display names, then click Start monitor. Clubdeck itself must be running with debug port 9222 (launch it with the bot command /launch)." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="10" Margin="2,0,2,8"/>
+        <TextBlock x:Name="ClubhouseWorkflowStatusText" Text="Ping monitor is stopped." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="10" Margin="2,0,2,8"/>
+        <StackPanel Visibility="Collapsed">
+         <TextBox x:Name="ClubhouseRoomUrlBox"/>
+         <Button Content="Legacy room-link workflow" Click="OpenClubhouseRoom_Click"/>
+         <Button Content="Cancel room workflow" Click="CancelClubhouseWorkflow_Click"/>
+        </StackPanel>
+       </StackPanel>
+        <ListBox Grid.Row="1" x:Name="PlaylistList" Background="Transparent" BorderThickness="0" Foreground="{StaticResource MainText}"
+         SelectionChanged="PlaylistList_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+         <ListBox.ItemTemplate><DataTemplate>
+          <Border Padding="8" Margin="0,3" Background="#202735" CornerRadius="8">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border Grid.Column="0" Width="56" Height="38" CornerRadius="6" Background="#151B28" ClipToBounds="True">
+             <Grid>
+              <TextBlock x:Name="KindIcon" Text="♫" FontSize="19" Foreground="{StaticResource Accent}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <Image Source="{Binding ThumbnailPath, Converter={StaticResource ThumbnailPathConverter}}" Stretch="UniformToFill"/>
+             </Grid>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+              <Border x:Name="KindBadgeItem" Background="#2A3550" CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+               <TextBlock x:Name="KindBadgeItemText" Text="{Binding KindLabel}" FontSize="9" FontWeight="SemiBold" Foreground="{StaticResource MutedText}"/>
+              </Border>
+              <TextBlock Text="{Binding MetaText}" Foreground="{StaticResource MutedText}" FontSize="10" Margin="7,2,0,0" VerticalAlignment="Center"/>
+             </StackPanel>
+            </StackPanel>
+           </Grid>
+          </Border>
+          <DataTemplate.Triggers>
+           <DataTrigger Binding="{Binding IsVideo}" Value="True">
+            <Setter TargetName="KindIcon" Property="Text" Value="🎬"/>
+            <Setter TargetName="KindIcon" Property="Foreground" Value="#FFB454"/>
+            <Setter TargetName="KindBadgeItem" Property="Background" Value="#3A2C1A"/>
+            <Setter TargetName="KindBadgeItemText" Property="Foreground" Value="#FFC06A"/>
+           </DataTrigger>
+          </DataTemplate.Triggers>
+         </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+     </TabItem>
+     <TabItem Header="TELEGRAM" Padding="12,7">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Focusable="False">
+       <Grid Margin="8,16,8,8" VerticalAlignment="Top">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <TextBlock Grid.Row="0" Text="Remote control" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,5"/>
+       <TextBlock Grid.Row="1" Text="Connect a Telegram bot to control this player from anywhere. Scroll down for Mini App and Clubhouse Ping Monitor settings." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,16"/>
+       <TextBlock Grid.Row="2" Text="BOT TOKEN" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,0,0,5"/>
+       <PasswordBox Grid.Row="3" x:Name="TelegramTokenBox" Height="36" Padding="8,7" Margin="0,0,0,14"/>
+       <TextBlock Grid.Row="4" Text="ADMIN TELEGRAM USER ID" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,0,0,5"/>
+       <TextBox Grid.Row="5" x:Name="TelegramAdminIdBox" Height="36" Padding="8,7" Margin="0,0,0,14" ToolTip="Your numeric Telegram user ID"/>
+       <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Left">
+        <Button Content="Start bot" Click="StartTelegramBot_Click" Padding="16,8" Background="{StaticResource Accent}"/>
+        <Button Content="Stop bot" Click="StopTelegramBot_Click" Padding="16,8" Margin="8,4,0,4"/>
+       </StackPanel>
+       <StackPanel Grid.Row="7" Margin="2,16,2,0">
+        <Border Background="#121722" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+         <StackPanel>
+          <TextBlock Text="BOT STATUS" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,0,0,5"/>
+          <TextBlock x:Name="TelegramBotStatus" Text="Bot is stopped." TextWrapping="Wrap" FontSize="12"/>
+         </StackPanel>
+        </Border>
+        <Border Background="#121722" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+         <StackPanel>
+          <TextBlock Text="TELEGRAM MINI APP" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,0,0,7"/>
+          <TextBlock Text="Public HTTPS URL (also used for the bot launch button)" Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="0,0,0,5"/>
+          <TextBox x:Name="MiniAppPublicUrlBox" Height="34" Padding="7,6" ToolTip="https://miniapp.example.com"/>
+          <TextBlock Text="Local API port" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,9,0,4"/>
+          <TextBox x:Name="MiniAppPortBox" Height="32" Width="100" HorizontalAlignment="Left" Padding="7,5" Text="8787"/>
+          <TextBlock x:Name="MiniAppStatus" Text="Enter a public HTTPS URL, then start the bot." Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="0,8,0,0"/>
+         </StackPanel>
+        </Border>
+        <Border Background="#121722" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+         <StackPanel>
+          <TextBlock Text="CLUBHOUSE PING MONITOR" FontWeight="SemiBold" FontSize="11" Margin="0,0,0,7"/>
+          <TextBlock Text="Allowed Clubhouse display names (use ; or | between names)" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,0,0,5"/>
+          <TextBox x:Name="PingAllowedUsersBox" Height="34" Padding="7,6" ToolTip="Pouya Sky; Another display name"/>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+           <Button Content="Save users" Click="SavePingAllowedUsers_Click" Padding="10,6"/>
+           <Button Content="Start monitor" Click="StartPingMonitor_Click" Padding="10,6" Margin="6,0,0,0" Background="{StaticResource Accent}"/>
+           <Button Content="Stop" Click="StopPingMonitor_Click" Padding="10,6" Margin="6,0,0,0"/>
+          </StackPanel>
+          <TextBlock x:Name="PingMonitorStatusText" Text="Ping monitor is stopped." Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="2,8,2,0"/>
+          <TextBlock Text="Only fresh Pings from these exact display names are processed. Names are matched case-insensitively; missed and old notifications are ignored. Use semicolon or | to separate multiple names." Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="2,5,2,0"/>
+         </StackPanel>
+        </Border>
+        <TextBlock Text="Access levels" FontWeight="SemiBold" Margin="0,0,0,5"/>
+        <TextBlock Text="Admin: manage users and all controls&#10;DJ: add tracks and control playback&#10;Listener: view the shared queue" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11"/>
+        <TextBlock Text="Keep your bot token private. Only approved Telegram users can control this player." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,14,0,0"/>
+       </StackPanel>
+      </Grid>
+      </ScrollViewer>
+     </TabItem>
+     <TabItem Header="WEBSOCKET" Padding="12,7">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False" Focusable="False">
+       <Grid Margin="8,16,8,8" VerticalAlignment="Top">
+<StackPanel>
+          <DockPanel Margin="0,0,0,5">
+            <TextBlock Text="Local WebSocket bridge" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Ellipse x:Name="WebSocketIndicator" Width="14" Height="14" Fill="#9E9E9E" Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="WebSocket Unknown"/>
+          </DockPanel>
+          <TextBlock Text="This server starts automatically with the player. It broadcasts live Ping, room, monitor and acknowledgement events to local clients, and accepts token-protected commands. It listens on loopback only." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,16"/>
+
+          <Border Background="#121722" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+           <StackPanel>
+            <TextBlock Text="CONNECTION URL" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,0,0,5"/>
+            <TextBox x:Name="WebSocketUrlBox" IsReadOnly="True" Height="34" Padding="7,6" FontFamily="Consolas"/>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+             <Button Content="Copy URL" Click="CopyWebSocketUrl_Click" Padding="10,6" Background="{StaticResource Accent}"/>
+             <Button Content="Copy token" Click="CopyWebSocketToken_Click" Padding="10,6" Margin="6,0,0,0"/>
+             <Button Content="Verify now" Click="VerifyWebSocket_Click" Padding="10,6" Margin="6,0,0,0"/>
+             <Button Content="Restart" Click="RestartWebSocket_Click" Padding="10,6" Margin="6,0,0,0"/>
+            </StackPanel>
+            <TextBlock x:Name="WebSocketReadyText" Text="Starting WebSocket server…" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            <TextBlock x:Name="WebSocketStatusText" Text="Waiting for startup." Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="0,5,0,0"/>
+            <TextBlock x:Name="WebSocketClientsText" Text="Connected clients: 0" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,5,0,0"/>
+            <TextBlock x:Name="WebSocketLastEventText" Text="Last event: none" Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="0,5,0,0"/>
+            <TextBlock x:Name="WebSocketLastAckText" Text="Last acknowledgement: none" Foreground="{StaticResource MutedText}" FontSize="10" TextWrapping="Wrap" Margin="0,5,0,0"/>
+           </StackPanel>
+          </Border>
+
+         <Border Background="#121722" CornerRadius="8" Padding="10" Margin="0,0,0,12">
+          <StackPanel>
+           <TextBlock Text="ACCESS TOKEN (LOCAL ONLY)" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,0,0,5"/>
+           <TextBox x:Name="WebSocketTokenBox" IsReadOnly="True" Height="34" Padding="7,6" FontFamily="Consolas" ToolTip="Keep this token private. It unlocks administrative commands."/>
+           <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <Button Content="Send test event" Click="SendWebSocketTestEvent_Click" Padding="10,6"/>
+           </StackPanel>
+           <TextBlock Text="Viewers receive events read-only. Commands such as ping.start, ping.stop and room.cancel require this token. The token is stored under %LOCALAPPDATA%\ClubdeckMediaPlayer and is never written to logs." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="10" Margin="0,8,0,0"/>
+          </StackPanel>
+         </Border>
+
+         <TextBlock Text="PROTOCOL" FontWeight="SemiBold" Margin="0,4,0,5"/>
+         <TextBlock Text="Connect to the URL, send {&quot;type&quot;:&quot;auth&quot;,&quot;token&quot;:&quot;…&quot;} for admin access, then {&quot;type&quot;:&quot;subscribe&quot;,&quot;topics&quot;:[&quot;state&quot;,&quot;ping&quot;,&quot;room&quot;,&quot;monitor&quot;,&quot;log&quot;,&quot;ack&quot;,&quot;test&quot;]}. Acknowledge acknowledged events with {&quot;type&quot;:&quot;ack&quot;,&quot;eventId&quot;:&quot;…&quot;,&quot;status&quot;:&quot;received&quot;}. Send {&quot;type&quot;:&quot;command&quot;,&quot;requestId&quot;:&quot;1&quot;,&quot;action&quot;:&quot;ping.status&quot;} for read-only state or ping.start / ping.stop / room.cancel as an authenticated admin." TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="10"/>
+        </StackPanel>
+       </Grid>
+      </ScrollViewer>
+     </TabItem>
+    </TabControl>
+   </Border>
+  </Grid>
+  <Border x:Name="FooterPanel" Grid.Row="2" Background="#151B25" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="9" Padding="11" Margin="0,15,0,0">
+   <DockPanel><TextBlock x:Name="StatusText" Text="Ready. Choose an output device to route music and video audio to Voicemeeter."
+    Foreground="{StaticResource MutedText}" FontSize="11" TextTrimming="CharacterEllipsis"/><TextBlock Text="BUILD 0.9.4" Foreground="{StaticResource MutedText}" FontSize="10" DockPanel.Dock="Right"/></DockPanel>
+  </Border>
+ </Grid>
+</Window>

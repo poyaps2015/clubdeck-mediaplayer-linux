@@ -1,0 +1,11 @@
+Clubdeck Media Player 0.9.0 - room discovery and network diagnostics
+New Telegram commands (Admin and DJ):
+  /findroom words      lists the rooms Clubdeck is showing that match a title, club name, speaker display name or room ID
+  /joinroom words|#n|id:ROOMID|link
+                       joins a found room through the existing /room workflow. Nothing is joined when the text is ambiguous.
+  /netdiag             DNS, TCP, TLS, HTTP and ICMP checks for the Clubhouse API, PubNub, the Clubdeck update feed and Telegram,
+                       plus Clubdeck's debug port and WebSocket, and the Mini App API. Sends a summary and a report file.
+Room discovery reads Clubdeck's own live state in the signed-in window. It calls no Clubhouse API and reads no credentials.
+Files: Services/RoomMatcher.cs, RoomCommandService.cs, NetworkDiagnosticsService.cs (new); ClubWatcherService.cs (DiscoverRoomsAsync);
+Views/MainWindow.xaml.cs (command hook and help text). docs/Clubdeck-2.6.5-Technical-Investigation.md has the Phase One findings.
+Diagnostics are written to %LocalAppData%\ClubdeckMediaPlayer\diagnostics.

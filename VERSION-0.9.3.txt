@@ -1,0 +1,29 @@
+Clubdeck Media Player 0.9.3
+
+Player-hosted WebSocket bridge
+- The player now starts a local WebSocket server automatically when its window loads,
+  independently of the Telegram bot and the Mini App.
+- Default endpoint: ws://127.0.0.1:8788/ws (loopback only). If the port is busy, the
+  next free port up to 8797 is used and the actual URL is shown in the UI.
+- New WEBSOCKET tab: connection URL, local access token, readiness, connected clients,
+  last event, last acknowledgement, Copy URL, Copy token, Verify now, Restart and
+  Send test event.
+- Startup performs a real self-test: local client connection, token authentication,
+  synthetic event delivery, acknowledgement, and server confirmation. The UI shows
+  READY only after that succeeds.
+- Event protocol: welcome, auth.ok, subscribed, state, ping.detected, ping.ignored,
+  ping.outcome, monitor.status, room.status, log, ack, ack.ok, ack.timeout, test.event,
+  command.result, error, pong.
+- Events that require acknowledgement are redelivered after 5 seconds and time out
+  after 15 seconds; ack results are broadcast to all clients.
+- Viewers are read-only. state.get, ping.status and room.status are available to
+  viewers; ping.start, ping.stop and room.cancel require the local access token.
+- The token is generated once and stored at
+  %LOCALAPPDATA%\ClubdeckMediaPlayer\player-websocket.json. It is never logged.
+- The Ping monitor now emits a structured observation for every new notification row,
+  including ignored and non-allowlisted rows, with the exact reason. Eligible Pings
+  also emit a structured outcome (clicked / workflow started / reason).
+- Fixed stale version labels: window title and BUILD label now report 0.9.3, and the
+  assembly/file versions are 0.9.3.0.
+
+Protocol reference: docs/Player-WebSocket-Protocol.md

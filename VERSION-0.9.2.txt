@@ -1,0 +1,22 @@
+Clubdeck Media Player 0.9.2
+
+Ping monitor
+- FIXED: a Ping that arrived while the debugger connection was down was silently thrown away. The first reading on every new
+  connection was used only to pick the Clubdeck page and then discarded; it is now processed like any other reading.
+  (0.8.16 - 0.9.1 were affected. Reproduced and fixed in a simulated outage.)
+- FIXED: the "Monitor reconnecting: The remote party closed the WebSocket connection..." messages. Dropped connections are
+  now re-opened immediately and silently. A message is sent only if the outage lasts more than 8-15 seconds, and "Ready" is
+  no longer repeated after every reconnect.
+- WebSocket keep-alive pings are switched off for the debugger connection (Chromium's DevTools socket does not answer them).
+  This is a precaution: the test showed that .NET does not send pings while the connection is busy, so it was NOT the cause of
+  the drops in your log. The cause is still unknown; /pingstatus now shows "Quiet reconnects since start: N. Last: <reason>
+  (connection had been open X s)" so the next occurrence can be identified.
+
+Room discovery (/findroom, /joinroom)
+- Hallway cards are now read using the structure seen in your real dump: <h2 class="sr-only">Room <title></h2>, club name in
+  .conversation_privacy, speaker photo alts "Profile photo for <name>", counts in .channel_speakers, Join / Leave buttons.
+  (.channel_club is the replay/clips line, not the club name; the earlier guess was wrong.)
+- Cards are merged with Clubdeck's own room data when available (room id); cards without an id are still found.
+- Joining a card without an id presses that card's own "Copy this room url" control, reads the link, restores your clipboard,
+  and then uses the normal /room workflow. If two on-screen cards have exactly the same title and club, nothing is joined.
+- The room you are already in is recognised (Leave button) and is not joined again.

@@ -1,0 +1,56 @@
+Clubdeck Media Player 0.9.4
+
+Local video playback
+- The player now plays local video as well as audio: MP4, MKV, AVI, MOV, WMV, WEBM,
+  FLV, MPEG/MPG, M4V, 3GP (plus TS/M2TS/MTS/VOB/OGV/DIVX/ASF/F4V containers).
+- There is still a single LibVLC engine. The "--no-video" option was removed and the
+  same MediaPlayer drives both audio and video, so a video soundtrack is routed
+  through the same Voicemeeter output device as every audio track. No second player
+  exists, so there can be no doubled audio output.
+- "Add media files" / "Import media files" accept audio and video in one dialog, and
+  the file filter lists every supported container.
+- One shared playlist holds audio, video and online items in any order. Automatic
+  next-track advances across kinds (audio -> video -> audio) without a gap.
+- New video stage: a LibVLCSharp VideoView fills the playback panel. While a video
+  plays, the WPF artwork overlay is detached so it cannot cover the native video
+  surface. Audio files keep the artwork panel and animated equalizer.
+- New controls: Mute/Unmute button and Fullscreen. F11 toggles fullscreen and Esc
+  exits it; the fullscreen button reflects the current state. Fullscreen is refused
+  for audio-only playback and restores the exact previous window style, state,
+  margins and sizes.
+- Video items show a "VIDEO" badge and a captured thumbnail in the playlist. The
+  first frame is snapshotted about 1.5 s into playback into
+  %LOCALAPPDATA%\ClubdeckMediaPlayer\Thumbnails and reused on later runs (libvlc 3
+  writes snapshots as PNG, so the cache uses .png).
+- Durations are read for local files in the background. The probe uses a separate
+  LibVLC engine with dummy audio/video output, so probing never opens a real audio
+  device and never disturbs the Voicemeeter route or the currently playing item.
+- Mute is remembered across track changes: libvlc drops the flag when the audio
+  output is re-created for a new item, so the player re-applies it after each load.
+
+Telegram video uploads
+- Send or forward a video (video message, video note, animation, or a video document)
+  to the bot as Admin or DJ to add it to the shared video playlist. Telegram audio
+  still goes to the separate local audio list, unchanged.
+- A new "Videos" section in the bot menu has Play, Pause, Stop, Next, Previous,
+  Volume and a video playlist listing. Listener stays read-only everywhere.
+- The 20 MB Telegram bot download limit is enforced before and during download.
+  Unsupported file types, oversized files and permission failures answer with an
+  explanatory message and the right Back button.
+- Downloads stream to a .part file that is removed on failure, and only media
+  containers from the format catalog are ever written to disk.
+
+Other fixes
+- Clearing the playlist or removing the last item now resets the video surface,
+  badge, titles and seek bar through one path instead of leaving stale text.
+- Automatic advance is debounced through PlaybackAdvanceGuard, so libvlc's EndReached
+  and the progress timer can never skip two tracks for one file.
+- The Mini App track list marks video items and shows a film icon.
+- Window title, BUILD label and assembly/file versions report 0.9.4.
+
+Verification
+- The self-contained test runner now covers the format catalog, the advance guard,
+  real WAV playback, real AVI video playback, a real AVI with a muxed audio stream,
+  snapshot capture, mute, output-device enumeration, and a UI smoke test that drives
+  the real window (video surface, badge, fullscreen, mute, F11/Esc).
+  Run: tests\ClubdeckMediaPlayer.Tests\bin\Debug\net8.0-windows\ClubdeckMediaPlayer.Tests.exe

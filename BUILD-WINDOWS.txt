@@ -1,0 +1,41 @@
+Clubdeck Media Player 8.3 - Windows Build (workflow package 0.8.15)
+
+This source project has not been compiled in the package-creation environment.
+It is a WPF application targeting net8.0-windows and must be built on Windows.
+
+1. Install the .NET 8 SDK:
+   https://dotnet.microsoft.com/download/dotnet/8.0
+2. Extract the complete project folder on a Windows 10/11 x64 PC.
+3. Double-click Build-Clubdeck-Windows.cmd.
+4. The script restores NuGet packages, builds Release for win-x64, publishes a self-contained output,
+   checks that the EXE, Mini App entry point and yt-dlp.exe exist, and creates:
+   release\win-x64\
+   ClubdeckMediaPlayer-win-x64.zip
+
+The output is a self-contained application folder (not a single-file EXE). Keep all files and
+subfolders together. Compilation and package checks do not replace on-device testing of WPF,
+LibVLC, audio devices/Voicemeeter, Clubdeck, Telegram bot commands, or the Telegram Mini App.
+
+Clubhouse link-to-stage workflow (0.8.7): Clubdeck must be started with --remote-debugging-port=9222 (use Telegram /launch). Submit a room URL from the Windows panel, Telegram Mini App, or /room URL. The app attempts to Join, requests Stage, waits for moderator approval, accepts a clear stage invitation, and unmutes only after stage membership is verified. Use /roomcancel or the Cancel workflow button to stop. Test on the installed Clubdeck build; if labels differ, use /uidump to diagnose. Ping/Mention detection is not part of this workflow.
+
+Version 0.8.6: Room Controls detection includes anchors/menu items, and the official Ctrl+Shift+R Audience shortcut is sent at most once as a fallback; the request is verified before continuing.
+
+Version 0.8.7: Room links are submitted through a native Windows clipboard paste (Ctrl+A, Ctrl+V, Enter) instead of synthetic DOM value/input events. This matches the Clubdeck 2.6.5 documented paste-a-link flow. Previous plain-text clipboard content is restored where available.
+
+
+Clubhouse Smart Ping Monitor (0.8.15): This control is inside the Clubdeck Media Player desktop app, not in the Clubdeck 2.6.5 app itself. Open Clubdeck Media Player, select the TELEGRAM tab, enter allowed Clubhouse display names (for example Pouya Sky; Another Person), click Save users, then click Start monitor. The Clubdeck client must be fully restarted in remote-debugging mode on port 9222; configure/start the Telegram bot, close Clubdeck completely (including its tray process), then send /launch to the bot. Return to Clubdeck Media Player and start the monitor. It should show Ready before a new Ping is sent.
+
+UI update 0.8.15: Desktop buttons and Telegram Mini App buttons use a glass finish. Existing button dimensions and positions are retained. The desktop window now fits the Windows work area on startup.
+
+
+Display-name allowlist (0.8.15): Recent activities Ping matching uses the exact visible sender display name from the notification text, such as "Pouya Sky". It does not use @username. Names are case-insensitive and whitespace-normalized. Separate multiple display names with semicolons, vertical bars, or new lines. Telegram examples: /pingallow Pouya Sky; /pingallow Pouya Sky | Another Person; /pingremove Pouya Sky.
+
+
+Stage access workflow update (0.8.15):
+The Ping workflow now distinguishes a visible Open Stage action from Request to Join / Raise Hand.
+Open Stage is selected only when a unique matching control is exposed, then Stage membership is verified.
+Request to Join is sent only when a request control is visible; the workflow then waits for a moderator invitation.
+If Clubdeck exposes no self-entry control (Invite Only or another restricted/unknown state), the workflow waits
+for a moderator invitation and does not send Ctrl+Shift+R as a blind fallback. Microphone state is checked only
+after Stage membership is confirmed. The exact permission label may not be exposed to an audience member, so
+the app reports this conservatively as Invite Only or restricted rather than guessing the room's configured mode.

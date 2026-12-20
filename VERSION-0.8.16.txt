@@ -1,0 +1,11 @@
+Clubdeck Media Player 0.8.16 - Smart Ping Monitor fix
+- FIXED: the notification click script (0.8.15) had doubled regex backslashes, so it rejected every valid Ping as "display-name-mismatch" and never clicked. This is why Pings were detected but no room workflow started.
+- Notification monitor rewritten around an in-page MutationObserver (throttled) plus the existing ~800 ms backup poll, using one long-lived debugger session instead of reconnecting on every poll.
+- New-notification detection no longer depends on a timestamp-format guess. New = a row that appears after the startup baseline, tracked per element with re-render adoption, so re-renders, loading states, reloads and reconnects never replay old Pings. Identical simultaneous Pings are counted separately.
+- Timestamp is read from the PREVIOUS sibling (fallbacks: next sibling, single-row parent). Unknown label formats never block a Ping; only a clearly old label (> 3 minutes) does.
+- Recent activities is opened at most twice when it cannot be detected (so an already-open panel is restored), never while a room workflow is running, then left alone with a status message asking for a one-time Ctrl+N. Ctrl+N is never sent.
+- Room mapping: the Join control is pressed only when its room card lists the Ping sender as a participant (a room merely NAMED like the sender does not count) and matches the club named in the notification. Otherwise nothing is clicked, the reason is reported, and diagnostics are sent.
+- Each accepted Ping saves a DOM evidence file (row HTML, ancestor attributes, framework props, links) in %LocalAppData%\ClubdeckMediaPlayer\diagnostics and sends it with the failure diagnostics.
+- Display-name allowlist (case/whitespace-insensitive), settings, Telegram commands, Mini App and /watch are unchanged.
+
+Build note: only Services/ClubWatcherService.cs changed. It was compiled and tested outside Windows (see the test notes); the WPF project itself was not built here. Build on Windows with the included script.

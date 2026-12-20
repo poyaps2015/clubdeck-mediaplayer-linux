@@ -1,0 +1,4 @@
+Clubdeck Media Player 0.9.1
+- FIXED build errors CS0103/CS0246 in Services/NetworkDiagnosticsService.cs: the file was missing `using System.IO;` and `using System.Net.Http;`.
+  WPF projects do not include those two namespaces implicitly, which is why they must be written out.
+- No other change from 0.9.0.

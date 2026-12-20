@@ -1,0 +1,8 @@
+Clubdeck Media Player 0.8.15
+- Ping notification click now dispatches a DOM click directly on the verified Clubdeck notification cell instead of relying on screen coordinates
+- Revalidates the sender display name and active “happening now” text immediately before clicking
+- Starts the room workflow only after Clubdeck confirms the notification element click
+- 0.8.14 Stage access behavior retained: Open Stage, Request to Join, and Invite Only/restricted handling
+- Display-name Ping allowlist and legacy /watch functionality preserved
+
+Build note: source changes have not been compiled in this environment; build on Windows with the included .NET 8 build script.

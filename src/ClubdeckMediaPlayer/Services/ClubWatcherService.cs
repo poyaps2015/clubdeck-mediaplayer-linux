@@ -4,7 +4,9 @@ using System.Net.Http;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+#if !CDMP_LINUX
 using System.Windows;
+#endif
 using ClubdeckMediaPlayer.Models;
 
 namespace ClubdeckMediaPlayer.Services;
@@ -1586,6 +1588,9 @@ public sealed class ClubWatcherService : IDisposable
         .Replace("__SENDER__", JsonSerializer.Serialize(sender ?? ""))
         .Replace("__CLUB__", JsonSerializer.Serialize(club ?? ""));
 
+#if CDMP_LINUX
+    private static Task<string?> SetClipboardTextStaAsync(string text) => LinuxPlatform.SetClipboardTextAsync(text);
+#else
     private static Task<string?> SetClipboardTextStaAsync(string text)
     {
         var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1635,6 +1640,7 @@ public sealed class ClubWatcherService : IDisposable
         thread.Start();
         return completion.Task;
     }
+#endif
 
     public static void ValidateRoomUrl(string value)
     {
@@ -1698,10 +1704,21 @@ public sealed class ClubWatcherService : IDisposable
     private static IEnumerable<Process> ClubdeckProcesses() =>
         Process.GetProcesses().Where(p =>
             p.ProcessName.Contains("clubdeck", StringComparison.OrdinalIgnoreCase) &&
-            !p.ProcessName.Equals("ClubdeckMediaPlayer", StringComparison.OrdinalIgnoreCase));
+            !p.ProcessName.Equals("ClubdeckMediaPlayer", StringComparison.OrdinalIgnoreCase)
+#if CDMP_LINUX
+            // Linux truncates process names to 15 characters ("ClubdeckMediaPl").
+            && !p.ProcessName.StartsWith("ClubdeckMediaPl", StringComparison.OrdinalIgnoreCase)
+            && p.Id != Environment.ProcessId
+#endif
+            );
 
     public static bool IsClubdeckRunning() => ClubdeckProcesses().Any();
 
+#if CDMP_LINUX
+    public static string? FindClubdeckPath() => LinuxPlatform.FindClubdeckPath(ClubdeckProcesses());
+
+    public static void Launch(string exePath) => LinuxPlatform.LaunchClubdeck(exePath, DebugPort);
+#else
     public static string? FindClubdeckPath()
     {
         foreach (var p in ClubdeckProcesses())
@@ -1724,6 +1741,7 @@ public sealed class ClubWatcherService : IDisposable
             WorkingDirectory = Path.GetDirectoryName(exePath)!
         });
     }
+#endif
 
     public void Dispose()
     {

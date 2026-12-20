@@ -32,23 +32,45 @@ public sealed class CloudflareTunnelService : IDisposable
         Directory.CreateDirectory(_dataDir);
     }
 
-    public string CloudflaredPath => Path.Combine(_appDir, "cloudflared.exe");
+    public string CloudflaredPath
+    {
+        get
+        {
+            if (!OperatingSystem.IsLinux()) return Path.Combine(_appDir, "cloudflared.exe");
+            var local = Path.Combine(_appDir, "cloudflared");
+            if (File.Exists(local)) return local;
+            var userBin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "cloudflared");
+            return File.Exists(userBin) ? userBin : local;
+        }
+    }
 
     public async Task<bool> EnsureCloudflaredAsync(Action<string>? log = null)
     {
         if (File.Exists(CloudflaredPath)) return true;
 
-        log?.Invoke("Downloading cloudflared.exe...");
+        var binaryName = OperatingSystem.IsLinux() ? "cloudflared" : "cloudflared.exe";
+        log?.Invoke($"Downloading {binaryName}...");
 
-        const string url = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
+        var url = OperatingSystem.IsLinux()
+            ? "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64"
+            : "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
         try
         {
             using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync();
-            await using var file = File.Create(CloudflaredPath);
-            await stream.CopyToAsync(file);
-            log?.Invoke("cloudflared.exe downloaded.");
+            await using (var file = File.Create(CloudflaredPath))
+            {
+                await stream.CopyToAsync(file);
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                File.SetUnixFileMode(CloudflaredPath,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            }
+            log?.Invoke($"{binaryName} downloaded.");
             return true;
         }
         catch (Exception ex)

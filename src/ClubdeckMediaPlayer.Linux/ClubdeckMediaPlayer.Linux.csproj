@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Linux build of ClubdeckMediaPlayer.
+    Shares Services/, Models/ and MiniApp/ with the Windows WPF project by file linking,
+    so there is one copy of the business logic. Only the window (Avalonia instead of WPF)
+    and a few platform seams (CDMP_LINUX) differ. The Windows project is not changed by
+    this file and still builds with net8.0-windows + WPF.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ClubdeckMediaPlayer</RootNamespace>
+    <AssemblyName>ClubdeckMediaPlayer</AssemblyName>
+    <DefineConstants>$(DefineConstants);CDMP_LINUX</DefineConstants>
+    <Version>0.9.4</Version>
+    <InformationalVersion>0.9.4-linux.1</InformationalVersion>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\ClubdeckMediaPlayer\Models\**\*.cs" Link="Shared\Models\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\**\*.cs" Link="Shared\Services\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- WASAPI-only device enumeration (NAudio); not used by the window, replaced on Linux. -->
+    <Compile Remove="..\ClubdeckMediaPlayer\Services\AudioDeviceService.cs" />
+    <Content Include="..\ClubdeckMediaPlayer\MiniApp\**\*" Link="MiniApp\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="LibVLCSharp" Version="3.8.5" />
+    <PackageReference Include="LibVLCSharp.Avalonia" Version="3.8.5" />
+  </ItemGroup>
+</Project>

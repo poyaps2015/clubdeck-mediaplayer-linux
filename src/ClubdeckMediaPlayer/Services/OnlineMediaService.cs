@@ -15,7 +15,7 @@ public sealed record OnlineMediaResult(
 
 public sealed class OnlineMediaService
 {
-    private static string YtDlpPath => Path.Combine(AppContext.BaseDirectory, "yt-dlp.exe");
+    private static string YtDlpPath => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsLinux() ? "yt-dlp" : "yt-dlp.exe");
 
     public async Task<OnlineMediaResult> ResolveUrlAsync(string url, CancellationToken cancellationToken = default)
     {

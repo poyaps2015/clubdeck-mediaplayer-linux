@@ -327,7 +327,7 @@ public static class CloudHostApp
             if (role is null)
                 return Results.Unauthorized();
             if (role != TelegramRole.Admin)
-                return Results.Forbid();
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
 
             using var doc = await System.Text.Json.JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
             var cmd = doc.RootElement.TryGetProperty("command", out var c) ? c.GetString() ?? "" : "";

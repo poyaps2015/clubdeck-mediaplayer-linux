@@ -93,13 +93,9 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                 selfTestNonce = nonce
             }, ct);
 
-            var queryToken = context.Request.Query["token"].ToString();
-            if (!string.IsNullOrEmpty(queryToken) && TokenEquals(queryToken))
-            {
-                session.Role = "admin";
-                session.AppRole = "Admin";
-                await SendAsync(session, new { type = "auth.ok", ok = true, role = "admin", appRole = "Admin", clientId }, ct);
-            }
+            // Authentication is performed only through an explicit auth frame.
+            // Access tokens in query strings are intentionally not accepted because URLs
+            // are commonly captured by proxy, hosting, and request logs.
 
             await ReceiveLoopAsync(session, ct);
         }
@@ -176,6 +172,20 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
         {
             var root = doc.RootElement;
             var type = GetStr(root, "type").ToLowerInvariant();
+
+            // No application data, subscriptions, diagnostics, or commands are available
+            // until a valid Telegram identity or bearer token has been verified.
+            if (!client.Authenticated && type != "auth")
+            {
+                await SendAsync(client, new
+                {
+                    type = "auth.required",
+                    ok = false,
+                    error = "Authenticate with Telegram Mini App initData or a valid access token before using this connection."
+                }, ct);
+                return;
+            }
+
             switch (type)
             {
                 case "auth":
@@ -186,6 +196,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                     {
                         client.Role = "admin";
                         client.AppRole = "Admin";
+                        client.Authenticated = true;
                         await SendAsync(client, new { type = "auth.ok", ok = true, role = "admin", appRole = "Admin", clientId = client.Id }, ct);
                     }
                     else if (!string.IsNullOrEmpty(candidateInitData) && TelegramInitDataAuthenticator is not null)
@@ -196,6 +207,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                             client.Role = tgAuth.Value.WsRole;
                             client.AppRole = tgAuth.Value.AppRole;
                             client.UserId = tgAuth.Value.UserId;
+                            client.Authenticated = true;
                             await SendAsync(client, new
                             {
                                 type = "auth.ok",
@@ -208,6 +220,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                         }
                         else
                         {
+                            client.Authenticated = false;
                             client.Role = "viewer";
                             client.AppRole = "Listener";
                             client.UserId = 0;
@@ -216,6 +229,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                     }
                     else
                     {
+                        client.Authenticated = false;
                         client.Role = "viewer";
                         client.AppRole = "Listener";
                         client.UserId = 0;
@@ -386,6 +400,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
         public string Id { get; }
         public WebSocket Socket { get; }
         public bool IsSelfTest { get; }
+        public bool Authenticated { get; set; }
         public string Role { get; set; } = "viewer";
         public string AppRole { get; set; } = "Listener";
         public long UserId { get; set; }

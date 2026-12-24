@@ -221,6 +221,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                         else
                         {
                             client.Authenticated = false;
+                            client.Topics.Clear();
                             client.Role = "viewer";
                             client.AppRole = "Listener";
                             client.UserId = 0;
@@ -230,6 +231,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                     else
                     {
                         client.Authenticated = false;
+                        client.Topics.Clear();
                         client.Role = "viewer";
                         client.AppRole = "Listener";
                         client.UserId = 0;

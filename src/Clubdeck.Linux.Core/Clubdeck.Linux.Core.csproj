@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Clubdeck.Linux.Core</RootNamespace>
+    <AssemblyName>Clubdeck.Linux.Core</AssemblyName>
+    <Description>Headless-first Linux Core components for Clubdeck integration (GUI-independent).</Description>
+  </PropertyGroup>
+</Project>

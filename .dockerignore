@@ -1,0 +1,27 @@
+# Never allow session credentials, bootstrap archives, or build caches into Docker context
+.git
+.gitignore
+**/bin/
+**/obj/
+release/
+tests/
+telegram-bot-api/
+**/yt-dlp.exe
+**/*.exe
+**/*.dll
+!vendor/clubdeck/**
+
+# Security: explicitly block all user/session/token files
+**/profile.json
+**/preferences.json
+**/phone_number_pref.json
+**/telegram-*.json
+**/player-websocket.json
+**/club-ping-monitor.json
+**/handled-pings.json
+**/mini-app-archive.json
+**/*.enc
+**/*.bak
+**/*.key
+.env
+.env.*

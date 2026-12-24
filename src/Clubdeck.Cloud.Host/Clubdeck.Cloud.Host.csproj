@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Clubdeck.Cloud.Host</RootNamespace>
+    <AssemblyName>Clubdeck.Cloud.Host</AssemblyName>
+    <Version>0.9.4</Version>
+    <InformationalVersion>0.9.4-cloud.1</InformationalVersion>
+    <DefineConstants>$(DefineConstants);CDMP_LINUX</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Clubdeck.Linux.Core\Clubdeck.Linux.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Reuse verified Models, headless Services, and MiniApp static assets without modifying Windows v0.9.4 -->
+  <ItemGroup>
+    <Compile Include="..\ClubdeckMediaPlayer\Models\**\*.cs" Link="Shared\Models\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\ClubWatcherService.cs" Link="Shared\Services\ClubWatcherService.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\DirectHttp.cs" Link="Shared\Services\DirectHttp.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\MediaMetadataService.cs" Link="Shared\Services\MediaMetadataService.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\MiniAppArchiveStore.cs" Link="Shared\Services\MiniAppArchiveStore.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\NetworkDiagnosticsService.cs" Link="Shared\Services\NetworkDiagnosticsService.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\OnlineMediaService.cs" Link="Shared\Services\OnlineMediaService.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\PingEligibility.cs" Link="Shared\Services\PingEligibility.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\PlaybackAdvanceGuard.cs" Link="Shared\Services\PlaybackAdvanceGuard.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\RoomCommandService.cs" Link="Shared\Services\RoomCommandService.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\RoomMatcher.cs" Link="Shared\Services\RoomMatcher.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\StageAccessClassifier.cs" Link="Shared\Services\StageAccessClassifier.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\TelegramBotService.cs" Link="Shared\Services\TelegramBotService.cs" />
+    <Compile Include="..\ClubdeckMediaPlayer\Services\TelegramWebAppAuth.cs" Link="Shared\Services\TelegramWebAppAuth.cs" />
+    <Content Include="MiniApp\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp" Version="3.8.5" />
+  </ItemGroup>
+</Project>

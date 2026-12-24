@@ -1,0 +1,11 @@
+# Railway deployment configuration (Phase 3.5 — DO NOT DEPLOY WITHOUT APPROVAL)
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+numReplicas = 1
+healthcheckPath = "/healthz"
+healthcheckTimeout = 60
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

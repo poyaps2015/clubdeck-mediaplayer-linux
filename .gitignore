@@ -3,3 +3,9 @@ obj/
 release/
 *.user
 .vs/
+vendor/
+*.enc
+profile.json
+preferences.json
+telegram-bot-linux.json
+telegram-users.json

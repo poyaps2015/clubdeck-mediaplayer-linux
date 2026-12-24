@@ -172,7 +172,10 @@
 
                 <Separator Background="#263142" Margin="0,4"/>
                 <TextBlock Text="Telegram Mini App" FontWeight="SemiBold" FontSize="12"/>
-                <TextBox x:Name="MiniAppPublicUrlBox" Height="32" Watermark="https://miniapp.example.com"/>
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBox x:Name="MiniAppPublicUrlBox" Grid.Column="0" Height="32" Watermark="https://miniapp.example.com" Margin="0,0,6,0"/>
+                  <Button Grid.Column="1" Content="Copy" Click="CopyTunnelUrl_Click" ToolTip.Tip="Copy Mini App public URL"/>
+                </Grid>
                 <Grid ColumnDefinitions="100,*">
                   <TextBox x:Name="MiniAppPortBox" Grid.Column="0" Height="32" Text="8787"/>
                   <Button Grid.Column="1" Content="Start Tunnel" Click="StartTunnel_Click"/>

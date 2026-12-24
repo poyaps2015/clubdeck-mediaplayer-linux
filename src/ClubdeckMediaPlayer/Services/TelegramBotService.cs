@@ -13,13 +13,24 @@ public sealed class TelegramBotService : IDisposable
     // separate client. The per-read cancellation token still allows the caller to abort.
     private readonly HttpClient _downloadHttp = DirectHttp.Create(Timeout.InfiniteTimeSpan);
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
+    private readonly SemaphoreSlim _updateGate = new(1, 1);
     private CancellationTokenSource? _cts;
     private Task? _pollingTask;
     private string? _token;
     private int _generation;
+    private WebhookRuntime? _webhookRuntime;
+    private string? _webhookSecret;
 
-    public bool IsRunning => _pollingTask is { IsCompleted: false };
+    public bool IsRunning => _webhookRuntime is not null || _pollingTask is { IsCompleted: false };
+    public bool IsWebhookMode => _webhookRuntime is not null;
     public string? MiniAppUrl { get; set; }
+
+    private sealed record WebhookRuntime(
+        int Generation,
+        Func<long, long, string, Task> OnMessage,
+        Func<long, long, string, Task>? OnCallback,
+        Action<string>? OnStatus,
+        Func<long, long, TelegramMediaInfo, Task>? OnMedia);
 
     /// <summary>
     /// Base URL for the Telegram Bot API. Defaults to the official cloud API; a custom URL is
@@ -67,6 +78,107 @@ public sealed class TelegramBotService : IDisposable
         }
     }
 
+    public async Task StartWebhookAsync(
+        string token,
+        string webhookUrl,
+        string? secretToken,
+        Func<long, long, string, Task> onMessage,
+        Func<long, long, string, Task>? onCallback = null,
+        Action<string>? onStatus = null,
+        Func<long, long, TelegramMediaInfo, Task>? onMedia = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(token)) throw new ArgumentException("Enter the Telegram bot token.", nameof(token));
+        if (string.IsNullOrWhiteSpace(webhookUrl) ||
+            !Uri.TryCreate(webhookUrl, UriKind.Absolute, out var webhookUri) ||
+            (webhookUri.Scheme != Uri.UriSchemeHttp && webhookUri.Scheme != Uri.UriSchemeHttps))
+            throw new InvalidOperationException("The Telegram webhook URL must be an absolute http or https URL.");
+
+        await _lifecycle.WaitAsync(cancellationToken);
+        try
+        {
+            await StopCoreAsync();
+
+            _token = token.Trim();
+            using (var response = await _http.GetAsync(ApiUrl("getMe"), cancellationToken))
+            {
+                var json = await response.Content.ReadAsStringAsync(cancellationToken);
+                using var doc = JsonDocument.Parse(json);
+                if (!response.IsSuccessStatusCode || !doc.RootElement.GetProperty("ok").GetBoolean())
+                    throw new InvalidOperationException(ReadTelegramError(doc.RootElement, "Telegram rejected this bot token."));
+            }
+
+            var payload = new Dictionary<string, object?>
+            {
+                ["url"] = webhookUrl.Trim(),
+                ["allowed_updates"] = new[] { "message", "callback_query" },
+                ["drop_pending_updates"] = false
+            };
+            if (!string.IsNullOrWhiteSpace(secretToken))
+                payload["secret_token"] = secretToken.Trim();
+
+            using (var content = new StringContent(JsonSerializer.Serialize(payload), System.Text.Encoding.UTF8, "application/json"))
+            using (var response = await _http.PostAsync(ApiUrl("setWebhook"), content, cancellationToken))
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                using var doc = JsonDocument.Parse(body);
+                if (!response.IsSuccessStatusCode || !doc.RootElement.GetProperty("ok").GetBoolean())
+                    throw new InvalidOperationException(ReadTelegramError(doc.RootElement, "Telegram rejected the webhook registration."));
+            }
+
+            var generation = Interlocked.Increment(ref _generation);
+            _cts = new CancellationTokenSource();
+            _webhookSecret = string.IsNullOrWhiteSpace(secretToken) ? null : secretToken.Trim();
+            _webhookRuntime = new WebhookRuntime(generation, onMessage, onCallback, onStatus, onMedia);
+            onStatus?.Invoke("Telegram bot connected (webhook mode). Waiting for commands.");
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    public bool ValidateWebhookSecret(string? candidate)
+    {
+        var expected = _webhookSecret;
+        if (string.IsNullOrEmpty(expected) || string.IsNullOrEmpty(candidate)) return false;
+        var a = System.Text.Encoding.UTF8.GetBytes(expected);
+        var b = System.Text.Encoding.UTF8.GetBytes(candidate);
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a, b);
+    }
+
+    public static bool ValidateWebhookUpdateShape(JsonElement update)
+    {
+        return update.ValueKind == JsonValueKind.Object &&
+               update.TryGetProperty("update_id", out var id) &&
+               id.ValueKind == JsonValueKind.Number &&
+               id.TryGetInt64(out _);
+    }
+
+    /// <summary>
+    /// Processes one webhook update through the same message/callback/media pipeline as polling.
+    /// Returns false when the bot is not currently running in webhook mode.
+    /// </summary>
+    public async Task<bool> ProcessWebhookUpdateAsync(JsonElement update, CancellationToken cancellationToken = default)
+    {
+        var runtime = _webhookRuntime;
+        if (runtime is null) return false;
+        if (!ValidateWebhookUpdateShape(update))
+            throw new ArgumentException("Invalid Telegram update payload.");
+
+        await _updateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!ReferenceEquals(_webhookRuntime, runtime)) return false;
+            await ProcessUpdateAsync(update, runtime.OnMessage, runtime.OnCallback, runtime.OnStatus, runtime.OnMedia, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _updateGate.Release();
+        }
+    }
+
     public async Task StopAsync()
     {
         await _lifecycle.WaitAsync();
@@ -83,9 +195,15 @@ public sealed class TelegramBotService : IDisposable
     private async Task StopCoreAsync()
     {
         Interlocked.Increment(ref _generation);
+        _webhookRuntime = null;
+        _webhookSecret = null;
         var cts = _cts;
         _cts = null;
-        if (cts is null) return;
+        if (cts is null)
+        {
+            _token = null;
+            return;
+        }
 
         try { cts.Cancel(); } catch { }
         try
@@ -137,48 +255,7 @@ public sealed class TelegramBotService : IDisposable
                 foreach (var update in doc.RootElement.GetProperty("result").EnumerateArray())
                 {
                     offset = update.GetProperty("update_id").GetInt64() + 1;
-                    if (update.TryGetProperty("callback_query", out var callback))
-                    {
-                        var callbackId = callback.GetProperty("id").GetString() ?? "";
-                        var fromId = callback.GetProperty("from").GetProperty("id").GetInt64();
-                        var callbackMessage = callback.GetProperty("message");
-                        var callbackChatId = callbackMessage.GetProperty("chat").GetProperty("id").GetInt64();
-                        var data = callback.TryGetProperty("data", out var dataNode) ? dataNode.GetString() ?? "" : "";
-                        try { if (onCallback is not null) await onCallback(fromId, callbackChatId, data); }
-                        catch (Exception ex) { onStatus?.Invoke("Telegram button error: " + ex.Message); }
-                        try { await AnswerCallbackAsync(callbackId, cancellationToken); } catch { }
-                        continue;
-                    }
-                    if (!update.TryGetProperty("message", out var message)) continue;
-                    if (!message.TryGetProperty("text", out var textNode))
-                    {
-                        // Audio and video files (sent directly or forwarded) arrive as messages
-                        // without text. They are handled in the same private-chat pipeline.
-                        if (onMedia is not null &&
-                            message.TryGetProperty("from", out var mediaFrom) && mediaFrom.TryGetProperty("id", out var mediaUser) &&
-                            message.TryGetProperty("chat", out var mediaChat) && mediaChat.TryGetProperty("id", out var mediaChatId) &&
-                            string.Equals(mediaChat.TryGetProperty("type", out var mediaType) ? mediaType.GetString() : "", "private", StringComparison.OrdinalIgnoreCase) &&
-                            TryReadMedia(message, out var mediaInfo))
-                        {
-                            try { await onMedia(mediaUser.GetInt64(), mediaChatId.GetInt64(), mediaInfo); }
-                            catch (Exception ex)
-                            {
-                                onStatus?.Invoke("Telegram media error: " + ex.Message);
-                                try { await SendMessageAsync(mediaChatId.GetInt64(), "Could not add media: " + ex.Message, cancellationToken); } catch { }
-                            }
-                        }
-                        continue;
-                    }
-                    if (!message.TryGetProperty("from", out var fromNode) || !fromNode.TryGetProperty("id", out var userNode)) continue;
-                    if (!message.TryGetProperty("chat", out var chatNode) || !chatNode.TryGetProperty("id", out var chatIdNode)) continue;
-                    var chatType = chatNode.TryGetProperty("type", out var typeNode) ? typeNode.GetString() : "";
-                    if (!string.Equals(chatType, "private", StringComparison.OrdinalIgnoreCase)) continue;
-                    try { await onMessage(userNode.GetInt64(), chatIdNode.GetInt64(), textNode.GetString() ?? ""); }
-                    catch (Exception ex)
-                    {
-                        onStatus?.Invoke("Telegram command error: " + ex.Message);
-                        try { await SendMessageAsync(chatIdNode.GetInt64(), "Command failed: " + ex.Message, cancellationToken); } catch { }
-                    }
+                    await ProcessUpdateAsync(update, onMessage, onCallback, onStatus, onMedia, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
@@ -192,6 +269,68 @@ public sealed class TelegramBotService : IDisposable
         }
     }
 
+
+    private static string SanitizeStatusMessage(string? message)
+    {
+        if (string.IsNullOrEmpty(message)) return string.Empty;
+        var s = System.Text.RegularExpressions.Regex.Replace(message, @"(?:(?<=bot)|\b)\d{7,12}:[A-Za-z0-9_-]{25,}\b", "<REDACTED_TG_TOKEN>");
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", "Bearer <REDACTED>");
+        return s;
+    }
+
+    private async Task ProcessUpdateAsync(
+        JsonElement update,
+        Func<long, long, string, Task> onMessage,
+        Func<long, long, string, Task>? onCallback,
+        Action<string>? onStatus,
+        Func<long, long, TelegramMediaInfo, Task>? onMedia,
+        CancellationToken cancellationToken)
+    {
+        if (update.TryGetProperty("callback_query", out var callback))
+        {
+            var callbackId = callback.GetProperty("id").GetString() ?? "";
+            var fromId = callback.GetProperty("from").GetProperty("id").GetInt64();
+            var callbackMessage = callback.GetProperty("message");
+            var callbackChatId = callbackMessage.GetProperty("chat").GetProperty("id").GetInt64();
+            var data = callback.TryGetProperty("data", out var dataNode) ? dataNode.GetString() ?? "" : "";
+            try { if (onCallback is not null) await onCallback(fromId, callbackChatId, data).ConfigureAwait(false); }
+            catch (Exception ex) { onStatus?.Invoke("Telegram button error: " + SanitizeStatusMessage(ex.Message)); }
+            try { await AnswerCallbackAsync(callbackId, cancellationToken).ConfigureAwait(false); } catch { }
+            return;
+        }
+        if (!update.TryGetProperty("message", out var message)) return;
+        if (!message.TryGetProperty("text", out var textNode))
+        {
+            // Audio and video files (sent directly or forwarded) arrive as messages
+            // without text. They are handled in the same private-chat pipeline.
+            if (onMedia is not null &&
+                message.TryGetProperty("from", out var mediaFrom) && mediaFrom.TryGetProperty("id", out var mediaUser) &&
+                message.TryGetProperty("chat", out var mediaChat) && mediaChat.TryGetProperty("id", out var mediaChatId) &&
+                string.Equals(mediaChat.TryGetProperty("type", out var mediaType) ? mediaType.GetString() : "", "private", StringComparison.OrdinalIgnoreCase) &&
+                TryReadMedia(message, out var mediaInfo))
+            {
+                try { await onMedia(mediaUser.GetInt64(), mediaChatId.GetInt64(), mediaInfo).ConfigureAwait(false); }
+                catch (Exception ex)
+                {
+                    var safe = SanitizeStatusMessage(ex.Message);
+                    onStatus?.Invoke("Telegram media error: " + safe);
+                    try { await SendMessageAsync(mediaChatId.GetInt64(), "Could not add media: " + safe, cancellationToken).ConfigureAwait(false); } catch { }
+                }
+            }
+            return;
+        }
+        if (!message.TryGetProperty("from", out var fromNode) || !fromNode.TryGetProperty("id", out var userNode)) return;
+        if (!message.TryGetProperty("chat", out var chatNode) || !chatNode.TryGetProperty("id", out var chatIdNode)) return;
+        var chatType = chatNode.TryGetProperty("type", out var typeNode) ? typeNode.GetString() : "";
+        if (!string.Equals(chatType, "private", StringComparison.OrdinalIgnoreCase)) return;
+        try { await onMessage(userNode.GetInt64(), chatIdNode.GetInt64(), textNode.GetString() ?? "").ConfigureAwait(false); }
+        catch (Exception ex)
+        {
+            var safe = SanitizeStatusMessage(ex.Message);
+            onStatus?.Invoke("Telegram command error: " + safe);
+            try { await SendMessageAsync(chatIdNode.GetInt64(), "Command failed: " + safe, cancellationToken).ConfigureAwait(false); } catch { }
+        }
+    }
 
     public async Task SendMenuAsync(long chatId, string message, TelegramRole? role, CancellationToken cancellationToken = default)
     {

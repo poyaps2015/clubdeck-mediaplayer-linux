@@ -21,6 +21,7 @@ public sealed class CloudflareTunnelService : IDisposable
     /// tunnel is in use. A quick tunnel gets a new hostname every start, so callers must persist it.
     /// </summary>
     public string? QuickTunnelUrl { get; private set; }
+    public event Action? UnexpectedExit;
 
 
     public CloudflareTunnelService()
@@ -190,7 +191,11 @@ ingress:
         _process.Exited += (_, _) =>
         {
             urlSource.TrySetException(new InvalidOperationException("cloudflared exited before publishing a URL."));
-            if (!_cts.IsCancellationRequested) log?.Invoke("cloudflared process exited.");
+            if (!_cts.IsCancellationRequested)
+            {
+                log?.Invoke("cloudflared process exited.");
+                UnexpectedExit?.Invoke();
+            }
         };
 
         try

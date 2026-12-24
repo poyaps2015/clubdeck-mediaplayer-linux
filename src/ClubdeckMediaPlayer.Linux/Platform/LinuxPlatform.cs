@@ -45,7 +45,21 @@ public static class LinuxPlatform
             }
             catch { }
         }
-        return fallback;
+        return fallback ?? FindInstalledClubdeckPath();
+    }
+
+    public static string? FindInstalledClubdeckPath()
+    {
+        if (!string.IsNullOrWhiteSpace(ClubdeckPathOverride) && File.Exists(ClubdeckPathOverride))
+            return ClubdeckPathOverride;
+
+        string[] candidates =
+        {
+            "/opt/clubdeck-build/release/linux-unpacked/clubdeck",
+            "/opt/Clubdeck/clubdeck",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "apps", "clubdeck-2.6.5-x86_64.AppImage")
+        };
+        return candidates.FirstOrDefault(File.Exists);
     }
 
     public static void LaunchClubdeck(string exePath, int debugPort)

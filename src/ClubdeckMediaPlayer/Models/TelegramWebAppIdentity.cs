@@ -47,5 +47,6 @@ public sealed class MiniAppActionRequest
     public double? Position { get; set; }
     public int? Volume { get; set; }
     public string? Url { get; set; }
+    public string? RoomUrl { get; set; }
     public string? Query { get; set; }
 }

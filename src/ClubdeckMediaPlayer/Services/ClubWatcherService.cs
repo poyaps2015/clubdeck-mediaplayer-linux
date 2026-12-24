@@ -21,6 +21,16 @@ public sealed class ClubWatcherService : IDisposable
     public const int DebugPort = 9222;
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(3) };
 
+    /// <summary>CDP debugging port used by this watcher instance (defaults to 9222).</summary>
+    public int CdpPort { get; }
+
+    public ClubWatcherService(int cdpPort = DebugPort)
+    {
+        if (cdpPort is <= 0 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(cdpPort), "CDP port must be between 1 and 65535.");
+        CdpPort = cdpPort;
+    }
+
     private CancellationTokenSource? _cts;
     private Task? _loop;
     private CancellationTokenSource? _roomWorkflowCts;
@@ -112,7 +122,7 @@ public sealed class ClubWatcherService : IDisposable
                 var wsUrl = await FindPageAsync(ct);
                 if (wsUrl is null)
                 {
-                    if (!warned) notify("Cannot reach Clubdeck on debug port " + DebugPort + ". Close Clubdeck completely and send /launch to start it in debug mode.");
+                    if (!warned) notify("Cannot reach Clubdeck on debug port " + CdpPort + ". Close Clubdeck completely and send /launch to start it in debug mode.");
                     warned = true;
                 }
                 else
@@ -628,7 +638,7 @@ public sealed class ClubWatcherService : IDisposable
         return $"Ready. Monitoring {allowedCount} allowed display name(s); only new “happening now” Pings trigger. Recent activities auto-refreshes every 60 s; polling every {(int)interval.TotalMilliseconds} ms.";
     }
 
-    private static async Task<(CdpSession Session, PingTick Tick)?> ConnectNotificationSessionAsync(bool allowToggle, CancellationToken ct)
+    private async Task<(CdpSession Session, PingTick Tick)?> ConnectNotificationSessionAsync(bool allowToggle, CancellationToken ct)
     {
         foreach (var page in await ListPagesAsync(ct))
         {
@@ -949,7 +959,7 @@ public sealed class ClubWatcherService : IDisposable
         return new ScanResult(keys, next);
     }
 
-    private static async Task<string?> RaiseHandAnywhereAsync(string club, CancellationToken ct)
+    private async Task<string?> RaiseHandAnywhereAsync(string club, CancellationToken ct)
     {
         var mouseTried = false;
         for (var i = 0; i < 30; i++)
@@ -988,11 +998,11 @@ public sealed class ClubWatcherService : IDisposable
         return null;
     }
 
-    private static async Task<string> DumpAllAsync(CancellationToken ct)
+    private async Task<string> DumpAllAsync(CancellationToken ct)
     {
         var pages = await ListPagesAsync(ct);
         if (pages.Count == 0)
-            throw new InvalidOperationException("Clubdeck is not reachable on debug port " + DebugPort + ". Send /launch first.");
+            throw new InvalidOperationException("Clubdeck is not reachable on debug port " + CdpPort + ". Send /launch first.");
         var sb = new StringBuilder();
         foreach (var page in pages)
         {
@@ -1017,9 +1027,9 @@ public sealed class ClubWatcherService : IDisposable
     public async Task<string> StartRoomJoinWorkflowAsync(string url, Action<string>? notify = null)
     {
         ValidateRoomUrl(url);
-        if (!await IsDebugPortOpenAsync())
+        if (!await IsConfiguredDebugPortOpenAsync())
             throw new InvalidOperationException(
-                "Clubdeck is not available in remote-control mode on port 9222. Close Clubdeck completely, then start it from Telegram with /launch.");
+                "Clubdeck is not available in remote-control mode on port " + CdpPort + ". Close Clubdeck completely, then start it from Telegram with /launch.");
 
         var pages = await ListPagesAsync(CancellationToken.None);
         if (pages.Count == 0)
@@ -1051,9 +1061,9 @@ public sealed class ClubWatcherService : IDisposable
     /// </summary>
     public async Task<RoomDiscoveryResult> DiscoverRoomsAsync(CancellationToken ct = default)
     {
-        if (!await IsDebugPortOpenAsync())
+        if (!await IsConfiguredDebugPortOpenAsync())
             throw new InvalidOperationException(
-                "Clubdeck is not available in remote-control mode on port 9222. Close Clubdeck completely, then start it from Telegram with /launch.");
+                "Clubdeck is not available in remote-control mode on port " + CdpPort + ". Close Clubdeck completely, then start it from Telegram with /launch.");
         var pages = await ListPagesAsync(ct);
         if (pages.Count == 0)
             throw new InvalidOperationException("No Clubdeck page was found on debug port 9222. Make sure Clubdeck is open and signed in.");
@@ -1267,22 +1277,44 @@ public sealed class ClubWatcherService : IDisposable
                 var result = await session.EvalAsync(RoomLinkSearchScript, ct);
                 if (result == "OK")
                 {
-                    var previousClipboardText = await SetClipboardTextStaAsync(url);
-                    try
+                    string? previousClipboardText = null;
+                    var hasClipboard = true;
+                    try { previousClipboardText = await SetClipboardTextStaAsync(url); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // Headless hosts may not have xclip/xsel installed. In that case insert the
+                        // link directly into the focused field through CDP Input.insertText.
+                        hasClipboard = false;
+                    }
+
+                    if (hasClipboard)
+                    {
+                        try
+                        {
+                            await session.PressCtrlAAsync(ct);
+                            await session.PressCtrlVAsync(ct);
+                            await Task.Delay(250, ct); // allow Clubdeck's paste handler to recognize the URL
+                            await session.PressEnterAsync(ct);
+                            await Task.Delay(1800, ct);
+                        }
+                        finally
+                        {
+                            // Restore a previous text clipboard where possible. If the previous
+                            // clipboard contained a non-text payload, keep the supplied room URL
+                            // rather than clearing the clipboard and destroying that payload.
+                            if (previousClipboardText is not null)
+                            {
+                                try { await SetClipboardTextStaAsync(previousClipboardText); } catch { }
+                            }
+                        }
+                    }
+                    else
                     {
                         await session.PressCtrlAAsync(ct);
-                        await session.PressCtrlVAsync(ct);
-                        await Task.Delay(250, ct); // allow Clubdeck's paste handler to recognize the URL
+                        await session.InsertTextAsync(url, ct);
+                        await Task.Delay(250, ct);
                         await session.PressEnterAsync(ct);
                         await Task.Delay(1800, ct);
-                    }
-                    finally
-                    {
-                        // Restore a previous text clipboard where possible. If the previous
-                        // clipboard contained a non-text payload, keep the supplied room URL
-                        // rather than clearing the clipboard and destroying that payload.
-                        if (previousClipboardText is not null)
-                            await SetClipboardTextStaAsync(previousClipboardText);
                     }
                     return;
                 }
@@ -1479,7 +1511,7 @@ public sealed class ClubWatcherService : IDisposable
         return MicrophoneResult.NotVerified;
     }
 
-    private static async Task<RoomUiProbe> ProbeRoomPagesAsync(string mode, CancellationToken ct, string? sender = null, string? club = null)
+    private async Task<RoomUiProbe> ProbeRoomPagesAsync(string mode, CancellationToken ct, string? sender = null, string? club = null)
     {
         var aggregate = new RoomUiProbe();
         var pages = await ListPagesAsync(ct);
@@ -1667,12 +1699,12 @@ public sealed class ClubWatcherService : IDisposable
 
     private sealed record PageTarget(string Ws, string Url, string Title);
 
-    private static async Task<List<PageTarget>> ListPagesAsync(CancellationToken ct)
+    private async Task<List<PageTarget>> ListPagesAsync(CancellationToken ct)
     {
         var list = new List<PageTarget>();
         try
         {
-            var json = await Http.GetStringAsync($"http://127.0.0.1:{DebugPort}/json", ct);
+            var json = await Http.GetStringAsync($"http://127.0.0.1:{CdpPort}/json", ct);
             using var doc = JsonDocument.Parse(json);
             foreach (var target in doc.RootElement.EnumerateArray())
             {
@@ -1689,7 +1721,20 @@ public sealed class ClubWatcherService : IDisposable
         return list;
     }
 
-    private static async Task<string?> FindPageAsync(CancellationToken ct) => (await ListPagesAsync(ct)).FirstOrDefault()?.Ws;
+    private async Task<string?> FindPageAsync(CancellationToken ct) => (await ListPagesAsync(ct)).FirstOrDefault()?.Ws;
+
+    /// <summary>Checks the CDP debug port configured for this watcher instance.</summary>
+    public Task<bool> IsDebugPortReachableAsync() => IsConfiguredDebugPortOpenAsync();
+
+    private async Task<bool> IsConfiguredDebugPortOpenAsync()
+    {
+        try
+        {
+            using var response = await Http.GetAsync($"http://127.0.0.1:{CdpPort}/json/version");
+            return response.IsSuccessStatusCode;
+        }
+        catch { return false; }
+    }
 
     public static async Task<bool> IsDebugPortOpenAsync()
     {
@@ -1718,6 +1763,9 @@ public sealed class ClubWatcherService : IDisposable
     public static string? FindClubdeckPath() => LinuxPlatform.FindClubdeckPath(ClubdeckProcesses());
 
     public static void Launch(string exePath) => LinuxPlatform.LaunchClubdeck(exePath, DebugPort);
+
+    /// <summary>Launches Clubdeck on this watcher instance's configured CDP port.</summary>
+    public void LaunchClubdeck(string exePath) => LinuxPlatform.LaunchClubdeck(exePath, CdpPort);
 #else
     public static string? FindClubdeckPath()
     {
@@ -1791,6 +1839,9 @@ public sealed class ClubWatcherService : IDisposable
             await CallAsync("Input.dispatchMouseEvent", new { type = "mousePressed", x, y, button = "left", clickCount = 1 }, ct);
             await CallAsync("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 }, ct);
         }
+
+        public Task InsertTextAsync(string text, CancellationToken ct) =>
+            CallAsync("Input.insertText", new { text }, ct);
 
         public async Task PressEnterAsync(CancellationToken ct)
         {

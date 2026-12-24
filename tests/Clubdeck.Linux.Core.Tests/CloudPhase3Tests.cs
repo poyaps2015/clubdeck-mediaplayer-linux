@@ -513,6 +513,11 @@ internal static class CloudPhase3Tests
 
             try
             {
+                var ctrl = app.Services.GetRequiredService<HeadlessPlayerController>();
+                const long listenerUserId = 900000003L;
+                const long unapprovedUserId = 900000099L;
+                ctrl.SetUserRole(listenerUserId, TelegramRole.Listener);
+
                 using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{httpPort}") };
 
                 // Unauthenticated -> 401
@@ -532,6 +537,34 @@ internal static class CloudPhase3Tests
                 Assert(roomsResp.StatusCode == HttpStatusCode.OK, $"Expected 200 on /api/v1/core/rooms, got {roomsResp.StatusCode}");
                 var roomsJson = await roomsResp.Content.ReadAsStringAsync();
                 Assert(roomsJson.Contains("Room Alpha", StringComparison.Ordinal), "Expected Room Alpha in /api/v1/core/rooms");
+
+                // A valid Telegram signature without an explicit allowlist role is not authorization.
+                http.DefaultRequestHeaders.Authorization = null;
+                http.DefaultRequestHeaders.Add("X-Telegram-Init-Data",
+                    CreateSignedTelegramInitData(DummyTestBotToken, unapprovedUserId, "Unapproved"));
+                var unapprovedResp = await http.GetAsync("/api/v1/core/status");
+                Assert(unapprovedResp.StatusCode == HttpStatusCode.Unauthorized,
+                    "Signed but unapproved Telegram user must not access Core status.");
+                http.DefaultRequestHeaders.Remove("X-Telegram-Init-Data");
+
+                // An explicitly authorized Listener may read Core status and rooms.
+                http.DefaultRequestHeaders.Add("X-Telegram-Init-Data",
+                    CreateSignedTelegramInitData(DummyTestBotToken, listenerUserId, "Listener"));
+                var listenerStatus = await http.GetAsync("/api/v1/core/status");
+                Assert(listenerStatus.StatusCode == HttpStatusCode.OK,
+                    "Authorized Listener should be able to read Core status.");
+                var listenerRooms = await http.GetAsync("/api/v1/core/rooms");
+                Assert(listenerRooms.StatusCode == HttpStatusCode.OK,
+                    "Authorized Listener should be able to read Core rooms.");
+
+                // The Telegram verification endpoint can trigger a message to the Admin chat: Admin only.
+                using var verifyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/core/bot-readonly-verify")
+                {
+                    Content = new StringContent("""{"command":"/status","deliverToTelegram":false}""", Encoding.UTF8, "application/json")
+                };
+                using var verifyResp = await http.SendAsync(verifyReq);
+                Assert(verifyResp.StatusCode == HttpStatusCode.Forbidden,
+                    "Authorized non-Admin user must not invoke bot-readonly-verify.");
             }
             finally
             {

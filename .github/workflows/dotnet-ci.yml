@@ -1,0 +1,45 @@
+name: .NET 8 CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - security/require-authenticated-websocket
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dotnet-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and run automated suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Show SDK version
+        run: dotnet --info
+
+      - name: Restore test project and dependencies
+        run: dotnet restore tests/Clubdeck.Linux.Core.Tests/Clubdeck.Linux.Core.Tests.csproj
+
+      - name: Build test project
+        run: dotnet build tests/Clubdeck.Linux.Core.Tests/Clubdeck.Linux.Core.Tests.csproj --configuration Release --no-restore
+
+      - name: Run complete automated test suite
+        run: dotnet run --project tests/Clubdeck.Linux.Core.Tests/Clubdeck.Linux.Core.Tests.csproj --configuration Release --no-build --no-restore

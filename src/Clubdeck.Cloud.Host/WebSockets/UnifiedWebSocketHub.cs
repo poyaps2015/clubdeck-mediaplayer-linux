@@ -207,6 +207,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                     {
                         client.Role = "admin";
                         client.AppRole = "Admin";
+                        client.UserId = 0; // A bearer session is server-authenticated, not tied to a Telegram user.
                         client.Authenticated = true;
                         await SendAsync(client, new { type = "auth.ok", ok = true, role = "admin", appRole = "Admin", clientId = client.Id }, ct);
                     }

@@ -404,7 +404,8 @@ internal static class CloudPhase3Tests
     {
         using var ws = new ClientWebSocket();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        await ws.ConnectAsync(new Uri(wsUrl), cts.Token);
+        // A bearer token in the URL must not authenticate the connection.
+        await ws.ConnectAsync(new Uri($"{wsUrl}?token={Uri.EscapeDataString(DummyWsAccessToken)}"), cts.Token);
 
         // A successful WebSocket upgrade must not expose application data before authentication.
         using (var welcome = await ReceiveJsonAsync(ws, cts.Token))

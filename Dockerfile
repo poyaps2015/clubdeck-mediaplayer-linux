@@ -30,6 +30,15 @@ RUN dotnet publish src/Clubdeck.Cloud.Host/Clubdeck.Cloud.Host.csproj \
     --no-restore
 
 # =============================================================================
+# Git LFS assets: fetch any vendor/ file that arrived as an LFS pointer
+# =============================================================================
+FROM python:3.12-slim-bookworm AS lfs-assets
+ARG LFS_URL=https://github.com/poyaps2015/clubdeck-mediaplayer-linux.git/info/lfs
+COPY vendor/clubdeck/ /vendor/clubdeck/
+COPY scripts/fetch-lfs.py /usr/local/bin/fetch-lfs.py
+RUN python3 /usr/local/bin/fetch-lfs.py /vendor/clubdeck "$LFS_URL"
+
+# =============================================================================
 # Stage 2: Minimal Debian Bookworm Runtime (ASP.NET Core 8 on debian:bookworm-slim)
 # =============================================================================
 FROM mcr.microsoft.com/dotnet/aspnet:8.0-bookworm-slim AS runtime
@@ -74,7 +83,7 @@ RUN groupadd --gid 10001 clubdeck \
     && chown -R clubdeck:clubdeck /app /data /tmp/cdmp-runtime
 
 # Copy unpacked Linux Clubdeck 2.6.5 runtime staged by scripts/stage-docker-context.sh
-COPY --chown=clubdeck:clubdeck vendor/clubdeck/ /opt/clubdeck/
+COPY --from=lfs-assets --chown=clubdeck:clubdeck /vendor/clubdeck/ /opt/clubdeck/
 COPY --from=dotnet-build --chown=clubdeck:clubdeck /out/cloud-host/ /app/
 COPY docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh /opt/clubdeck/clubdeck \

@@ -469,20 +469,37 @@ internal static class CloudPhase3Tests
         }
 
         await SendJsonAsync(ws, new { type = "command", requestId = "r1", action = "player.pause" }, cts.Token);
-        using (var pauseResult = await ReceiveJsonAsync(ws, cts.Token))
+        var gotPauseResult = false;
+        for (var i = 0; i < 12 && !gotPauseResult; i++)
         {
-            Assert(pauseResult.RootElement.GetProperty("ok").GetBoolean(), "Authenticated admin should be able to pause player.");
+            using var frame = await ReceiveJsonAsync(ws, cts.Token);
+            // State broadcasts can race ahead of the command acknowledgement.
+            if (frame.RootElement.GetProperty("type").GetString() != "command.result" ||
+                frame.RootElement.GetProperty("requestId").GetString() != "r1")
+                continue;
+
+            Assert(frame.RootElement.GetProperty("ok").GetBoolean(), "Authenticated admin should be able to pause player.");
+            gotPauseResult = true;
         }
+        Assert(gotPauseResult, "No command.result received for player.pause.");
 
         // Room writes remain disabled unless explicitly enabled, even for an authenticated admin.
         await SendJsonAsync(ws, new { type = "command", requestId = "r3", action = "room.join" }, cts.Token);
-        using (var joinRes = await ReceiveJsonAsync(ws, cts.Token))
+        var gotJoinResult = false;
+        for (var i = 0; i < 12 && !gotJoinResult; i++)
         {
-            var resObj = joinRes.RootElement.GetProperty("result");
+            using var frame = await ReceiveJsonAsync(ws, cts.Token);
+            if (frame.RootElement.GetProperty("type").GetString() != "command.result" ||
+                frame.RootElement.GetProperty("requestId").GetString() != "r3")
+                continue;
+
+            var resObj = frame.RootElement.GetProperty("result");
             Assert(!resObj.GetProperty("ok").GetBoolean(), "Expected room.join result ok=false");
             Assert(resObj.GetProperty("code").GetString() == Clubdeck.Linux.Core.Rooms.CdpRoomManager.WriteDisabledCode,
                 "Expected WRITE_DISABLED_READONLY_PHASE code");
+            gotJoinResult = true;
         }
+        Assert(gotJoinResult, "No command.result received for room.join.");
 
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
     }

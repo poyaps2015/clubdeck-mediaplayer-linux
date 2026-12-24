@@ -234,7 +234,9 @@ public static class CloudHostApp
         app.MapGet("/healthz", async (CloudLifecycleSupervisor sup, HttpContext ctx) =>
         {
             var snap = await sup.GetHealthSnapshotAsync(ctx.RequestAborted);
-            return Results.Ok(snap);
+            // Public platform probes need only a liveness/readiness signal. Do not expose
+            // Clubhouse authentication, room counts, process state, audio devices, or bot state.
+            return Results.Ok(new { status = snap.Status });
         });
 
         // 2. Unified WebSocket endpoint (/ws)

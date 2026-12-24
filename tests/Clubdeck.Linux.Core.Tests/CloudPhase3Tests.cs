@@ -1134,6 +1134,25 @@ internal static class CloudPhase3Tests
                 }
                 Assert(sawLiveTrackAndProgress, "Did not receive real-time WebSocket state update with engine progress and live Clubhouse Hallway!");
 
+                // Revoking the Telegram role must invalidate the already-open socket immediately.
+                var player = app.Services.GetRequiredService<HeadlessPlayerController>();
+                player.SetUserRole(DummyAdminUserId, null);
+                await SendJsonAsync(ws, new { type = "ping" }, cts.Token);
+                using (var revoked = await ReceiveJsonAsync(ws, cts.Token))
+                {
+                    Assert(revoked.RootElement.GetProperty("type").GetString() == "auth.revoked",
+                        "A Telegram WebSocket must be rejected immediately after its role is revoked.");
+                }
+
+                var hub = app.Services.GetRequiredService<UnifiedWebSocketHub>();
+                await hub.BroadcastTopicAsync("state", "state", new { secret = "must-not-be-delivered" });
+                await SendJsonAsync(ws, new { type = "ping" }, cts.Token);
+                using (var blocked = await ReceiveJsonAsync(ws, cts.Token))
+                {
+                    Assert(blocked.RootElement.GetProperty("type").GetString() == "auth.required",
+                        "A revoked WebSocket must remain unauthenticated and unsubscribed.");
+                }
+
                 await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
             }
             finally

@@ -86,10 +86,3 @@ WORKDIR /app
 EXPOSE 8787
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
- /opt/clubdeck | grep -q . \
-    && ! find /app /opt/clubdeck -iname 'profile.json' -o -iname '*.enc' -o -iname 'telegram-bot-linux.json' | grep -q .
-
-WORKDIR /app
-EXPOSE 8787
-
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]

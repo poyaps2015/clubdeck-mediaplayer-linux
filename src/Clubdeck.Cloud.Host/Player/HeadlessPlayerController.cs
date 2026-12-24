@@ -253,7 +253,10 @@ public sealed class HeadlessPlayerController : IAsyncDisposable, IDisposable
         };
     }
 
-    public TelegramRole? GetUserRole(long userId) => _botSettings.GetRole(userId);
+    public TelegramRole? GetUserRole(long userId)
+    {
+        lock (_sync) return _botSettings.GetRole(userId);
+    }
 
     public void SetUserRole(long userId, TelegramRole? role)
     {

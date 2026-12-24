@@ -78,6 +78,16 @@ COPY --chown=clubdeck:clubdeck vendor/clubdeck/ /opt/clubdeck/
 COPY --from=dotnet-build --chown=clubdeck:clubdeck /out/cloud-host/ /app/
 COPY docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh /opt/clubdeck/clubdeck \
+    # Fail the image build if the Git checkout supplied an LFS pointer instead of the real executable. \
+    && test "$(od -An -N4 -tx1 /opt/clubdeck/clubdeck | tr -d ' \\n')" = "7f454c46" \
+    # Also reject any remaining LFS pointer text anywhere in the bundled Clubdeck runtime. \
+    && ! grep -RIl --binary-files=without-match '^version https://git-lfs.github.com/spec/v1
+
+WORKDIR /app
+EXPOSE 8787
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
+ /opt/clubdeck | grep -q . \
     && ! find /app /opt/clubdeck -iname 'profile.json' -o -iname '*.enc' -o -iname 'telegram-bot-linux.json' | grep -q .
 
 WORKDIR /app

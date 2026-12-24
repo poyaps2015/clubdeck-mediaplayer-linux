@@ -94,6 +94,7 @@ public static class CloudHostApp
         player.ConfigureTelegramWebhook(webhookUrl, webhookPath, webhookSecret);
 
         wsHub.StateProvider = player.BuildWebSocketStateSnapshot;
+        wsHub.TelegramRoleProvider = player.GetUserRole;
         wsHub.CommandHandler = async cmd =>
         {
             var action = cmd.Action.ToLowerInvariant();

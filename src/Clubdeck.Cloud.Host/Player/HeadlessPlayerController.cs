@@ -272,7 +272,7 @@ public sealed class HeadlessPlayerController : IAsyncDisposable, IDisposable
     {
         var identity = ValidateMiniAppInitData(initData);
         if (identity is null) return null;
-        var role = _botSettings.GetRole(identity.UserId);
+        var role = GetUserRole(identity.UserId);
         if (role is null) return null;
         var wsRole = role.Value switch
         {

@@ -1,0 +1,46 @@
+name: Docker image validation
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - security/require-authenticated-websocket
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-build:
+    name: Build Linux image with real Git LFS assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository and download Git LFS objects
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Verify Clubdeck executable is a real ELF binary
+        run: |
+          test -s vendor/clubdeck/clubdeck
+          file vendor/clubdeck/clubdeck
+          test "$(od -An -N4 -tx1 vendor/clubdeck/clubdeck | tr -d '[:space:]')" = "7f454c46"
+          if grep -RIl --binary-files=without-match '^version https://git-lfs.github.com/spec/v1$' vendor/clubdeck | grep -q .; then
+            echo "Unresolved Git LFS pointer remains in vendor/clubdeck"
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image without pushing or deploying
+        run: docker buildx build --progress=plain --file Dockerfile --tag clubdeck-cloud:ci .

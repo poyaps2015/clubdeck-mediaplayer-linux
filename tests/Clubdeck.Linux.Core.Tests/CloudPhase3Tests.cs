@@ -9,6 +9,7 @@ using Clubdeck.Cloud.Host;
 using Clubdeck.Cloud.Host.Configuration;
 using Clubdeck.Cloud.Host.Logging;
 using Clubdeck.Cloud.Host.Player;
+using Clubdeck.Cloud.Host.WebSockets;
 using Clubdeck.Linux.Core.Bootstrap;
 using Clubdeck.Linux.Core.Cdp;
 using ClubdeckMediaPlayer.Models;

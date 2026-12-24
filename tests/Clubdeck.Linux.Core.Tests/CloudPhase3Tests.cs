@@ -1078,7 +1078,10 @@ internal static class CloudPhase3Tests
                 Directory.CreateDirectory(localDir);
                 await File.WriteAllBytesAsync(Path.Combine(localDir, "ws-live.wav"), new byte[] { 1, 2, 3 });
 
-                var adminInit = CreateSignedTelegramInitData(DummyTestBotToken, DummyAdminUserId, "AdminWS");
+                const long revocableUserId = 900000004L;
+                var player = app.Services.GetRequiredService<HeadlessPlayerController>();
+                player.SetUserRole(revocableUserId, TelegramRole.Admin);
+                var adminInit = CreateSignedTelegramInitData(DummyTestBotToken, revocableUserId, "AdminWS");
 
                 using var ws = new ClientWebSocket();
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -1136,8 +1139,7 @@ internal static class CloudPhase3Tests
                 Assert(sawLiveTrackAndProgress, "Did not receive real-time WebSocket state update with engine progress and live Clubhouse Hallway!");
 
                 // Revoking the Telegram role must invalidate the already-open socket immediately.
-                var player = app.Services.GetRequiredService<HeadlessPlayerController>();
-                player.SetUserRole(DummyAdminUserId, null);
+                player.SetUserRole(revocableUserId, null);
                 await SendJsonAsync(ws, new { type = "ping" }, cts.Token);
                 using (var revoked = await ReceiveJsonAsync(ws, cts.Token))
                 {

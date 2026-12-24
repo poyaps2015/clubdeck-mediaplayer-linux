@@ -406,30 +406,53 @@ internal static class CloudPhase3Tests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
         await ws.ConnectAsync(new Uri(wsUrl), cts.Token);
 
-        // 1. welcome
+        // A successful WebSocket upgrade must not expose application data before authentication.
         using (var welcome = await ReceiveJsonAsync(ws, cts.Token))
         {
             Assert(welcome.RootElement.GetProperty("type").GetString() == "welcome", "Expected welcome frame");
-            Assert(welcome.RootElement.GetProperty("role").GetString() == "viewer", "Expected initial viewer role");
+            Assert(welcome.RootElement.GetProperty("role").GetString() == "viewer", "Expected unauthenticated viewer role");
         }
 
-        // 2. Viewer cannot execute mutating player.pause command
-        await SendJsonAsync(ws, new { type = "command", requestId = "r1", action = "player.pause" }, cts.Token);
-        using (var denied = await ReceiveJsonAsync(ws, cts.Token))
+        await SendJsonAsync(ws, new { type = "subscribe", topics = new[] { "state", "room" } }, cts.Token);
+        using (var blockedSubscribe = await ReceiveJsonAsync(ws, cts.Token))
         {
-            Assert(!denied.RootElement.GetProperty("ok").GetBoolean(), "Expected viewer player.pause to be forbidden");
+            Assert(blockedSubscribe.RootElement.GetProperty("type").GetString() == "auth.required",
+                "Unauthenticated subscribe must be rejected before any state is sent.");
         }
 
-        // 3. Viewer CAN execute read-only rooms.discover
-        await SendJsonAsync(ws, new { type = "command", requestId = "r2", action = "rooms.discover" }, cts.Token);
-        using (var disc = await ReceiveJsonAsync(ws, cts.Token))
+        await SendJsonAsync(ws, new { type = "command", requestId = "anonymous", action = "rooms.discover" }, cts.Token);
+        using (var blockedCommand = await ReceiveJsonAsync(ws, cts.Token))
         {
-            Assert(disc.RootElement.GetProperty("ok").GetBoolean(), "Expected viewer rooms.discover ok=true");
-            var count = disc.RootElement.GetProperty("result").GetProperty("hallwayRoomCount").GetInt32();
-            Assert(count == 1, $"Expected 1 discovered room, got {count}");
+            Assert(blockedCommand.RootElement.GetProperty("type").GetString() == "auth.required",
+                "Unauthenticated room discovery must be rejected.");
         }
 
-        // 4. Self-test handshake: self-test -> self-test.event -> ack -> self-test.ok
+        await SendJsonAsync(ws, new { type = "self-test", nonce = "anonymous" }, cts.Token);
+        using (var blockedSelfTest = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(blockedSelfTest.RootElement.GetProperty("type").GetString() == "auth.required",
+                "Unauthenticated self-test must be rejected.");
+        }
+
+        // Authenticate with the configured test-only bearer token.
+        await SendJsonAsync(ws, new { type = "auth", token = DummyWsAccessToken }, cts.Token);
+        using (var authOk = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(authOk.RootElement.GetProperty("type").GetString() == "auth.ok", "Expected auth.ok");
+            Assert(authOk.RootElement.GetProperty("role").GetString() == "admin", "Expected admin role");
+        }
+
+        await SendJsonAsync(ws, new { type = "subscribe", topics = new[] { "state", "room" } }, cts.Token);
+        using (var sub = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(sub.RootElement.GetProperty("type").GetString() == "subscribed", "Expected subscribed after auth");
+        }
+        using (var initialState = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(initialState.RootElement.GetProperty("type").GetString() == "state",
+                "Expected initial state only after authentication");
+        }
+
         await SendJsonAsync(ws, new { type = "self-test", nonce = "n-42" }, cts.Token);
         string eventId;
         using (var stEvt = await ReceiveJsonAsync(ws, cts.Token))
@@ -444,13 +467,13 @@ internal static class CloudPhase3Tests
             Assert(stOk.RootElement.GetProperty("ackConfirmed").GetBoolean(), "Expected ackConfirmed=true");
         }
 
-        // 5. Authenticate as admin -> room.join still returns WRITE_DISABLED_READONLY_PHASE
-        await SendJsonAsync(ws, new { type = "auth", token = DummyWsAccessToken }, cts.Token);
-        using (var authOk = await ReceiveJsonAsync(ws, cts.Token))
+        await SendJsonAsync(ws, new { type = "command", requestId = "r1", action = "player.pause" }, cts.Token);
+        using (var pauseResult = await ReceiveJsonAsync(ws, cts.Token))
         {
-            Assert(authOk.RootElement.GetProperty("type").GetString() == "auth.ok", "Expected auth.ok");
+            Assert(pauseResult.RootElement.GetProperty("ok").GetBoolean(), "Authenticated admin should be able to pause player.");
         }
 
+        // Room writes remain disabled unless explicitly enabled, even for an authenticated admin.
         await SendJsonAsync(ws, new { type = "command", requestId = "r3", action = "room.join" }, cts.Token);
         using (var joinRes = await ReceiveJsonAsync(ws, cts.Token))
         {

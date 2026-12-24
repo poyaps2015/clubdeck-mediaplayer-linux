@@ -9,6 +9,7 @@ using Clubdeck.Cloud.Host;
 using Clubdeck.Cloud.Host.Configuration;
 using Clubdeck.Cloud.Host.Logging;
 using Clubdeck.Cloud.Host.Player;
+using Clubdeck.Cloud.Host.WebSockets;
 using Clubdeck.Linux.Core.Bootstrap;
 using Clubdeck.Linux.Core.Cdp;
 using ClubdeckMediaPlayer.Models;
@@ -240,9 +241,8 @@ internal static class CloudPhase3Tests
                 Assert(healthResp.StatusCode == HttpStatusCode.OK, $"Expected 200 on /healthz, got {healthResp.StatusCode}");
                 using var healthDoc = JsonDocument.Parse(await healthResp.Content.ReadAsStringAsync());
                 Assert(healthDoc.RootElement.GetProperty("status").GetString() == "ok", "Expected health status 'ok'");
-                Assert(healthDoc.RootElement.GetProperty("cdpReachable").GetBoolean(), "Expected cdpReachable=true");
-                Assert(healthDoc.RootElement.GetProperty("hallwayRoomCount").GetInt32() == 4, "Expected hallwayRoomCount=4");
-                Assert(healthDoc.RootElement.GetProperty("selectedAudioSink").GetString() == "clubdeck_player", "Expected selectedAudioSink=clubdeck_player");
+                Assert(healthDoc.RootElement.EnumerateObject().Count() == 1,
+                    "Public /healthz must expose only the status field and no runtime or Clubhouse details.");
 
                 var indexResp = await http.GetAsync("/");
                 Assert(indexResp.StatusCode == HttpStatusCode.OK, $"Expected 200 on /, got {indexResp.StatusCode}");
@@ -404,32 +404,56 @@ internal static class CloudPhase3Tests
     {
         using var ws = new ClientWebSocket();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-        await ws.ConnectAsync(new Uri(wsUrl), cts.Token);
+        // A bearer token in the URL must not authenticate the connection.
+        await ws.ConnectAsync(new Uri($"{wsUrl}?token={Uri.EscapeDataString(DummyWsAccessToken)}"), cts.Token);
 
-        // 1. welcome
+        // A successful WebSocket upgrade must not expose application data before authentication.
         using (var welcome = await ReceiveJsonAsync(ws, cts.Token))
         {
             Assert(welcome.RootElement.GetProperty("type").GetString() == "welcome", "Expected welcome frame");
-            Assert(welcome.RootElement.GetProperty("role").GetString() == "viewer", "Expected initial viewer role");
+            Assert(welcome.RootElement.GetProperty("role").GetString() == "viewer", "Expected unauthenticated viewer role");
         }
 
-        // 2. Viewer cannot execute mutating player.pause command
-        await SendJsonAsync(ws, new { type = "command", requestId = "r1", action = "player.pause" }, cts.Token);
-        using (var denied = await ReceiveJsonAsync(ws, cts.Token))
+        await SendJsonAsync(ws, new { type = "subscribe", topics = new[] { "state", "room" } }, cts.Token);
+        using (var blockedSubscribe = await ReceiveJsonAsync(ws, cts.Token))
         {
-            Assert(!denied.RootElement.GetProperty("ok").GetBoolean(), "Expected viewer player.pause to be forbidden");
+            Assert(blockedSubscribe.RootElement.GetProperty("type").GetString() == "auth.required",
+                "Unauthenticated subscribe must be rejected before any state is sent.");
         }
 
-        // 3. Viewer CAN execute read-only rooms.discover
-        await SendJsonAsync(ws, new { type = "command", requestId = "r2", action = "rooms.discover" }, cts.Token);
-        using (var disc = await ReceiveJsonAsync(ws, cts.Token))
+        await SendJsonAsync(ws, new { type = "command", requestId = "anonymous", action = "rooms.discover" }, cts.Token);
+        using (var blockedCommand = await ReceiveJsonAsync(ws, cts.Token))
         {
-            Assert(disc.RootElement.GetProperty("ok").GetBoolean(), "Expected viewer rooms.discover ok=true");
-            var count = disc.RootElement.GetProperty("result").GetProperty("hallwayRoomCount").GetInt32();
-            Assert(count == 1, $"Expected 1 discovered room, got {count}");
+            Assert(blockedCommand.RootElement.GetProperty("type").GetString() == "auth.required",
+                "Unauthenticated room discovery must be rejected.");
         }
 
-        // 4. Self-test handshake: self-test -> self-test.event -> ack -> self-test.ok
+        await SendJsonAsync(ws, new { type = "self-test", nonce = "anonymous" }, cts.Token);
+        using (var blockedSelfTest = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(blockedSelfTest.RootElement.GetProperty("type").GetString() == "auth.required",
+                "Unauthenticated self-test must be rejected.");
+        }
+
+        // Authenticate with the configured test-only bearer token.
+        await SendJsonAsync(ws, new { type = "auth", token = DummyWsAccessToken }, cts.Token);
+        using (var authOk = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(authOk.RootElement.GetProperty("type").GetString() == "auth.ok", "Expected auth.ok");
+            Assert(authOk.RootElement.GetProperty("role").GetString() == "admin", "Expected admin role");
+        }
+
+        await SendJsonAsync(ws, new { type = "subscribe", topics = new[] { "state", "room" } }, cts.Token);
+        using (var sub = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(sub.RootElement.GetProperty("type").GetString() == "subscribed", "Expected subscribed after auth");
+        }
+        using (var initialState = await ReceiveJsonAsync(ws, cts.Token))
+        {
+            Assert(initialState.RootElement.GetProperty("type").GetString() == "state",
+                "Expected initial state only after authentication");
+        }
+
         await SendJsonAsync(ws, new { type = "self-test", nonce = "n-42" }, cts.Token);
         string eventId;
         using (var stEvt = await ReceiveJsonAsync(ws, cts.Token))
@@ -444,21 +468,38 @@ internal static class CloudPhase3Tests
             Assert(stOk.RootElement.GetProperty("ackConfirmed").GetBoolean(), "Expected ackConfirmed=true");
         }
 
-        // 5. Authenticate as admin -> room.join still returns WRITE_DISABLED_READONLY_PHASE
-        await SendJsonAsync(ws, new { type = "auth", token = DummyWsAccessToken }, cts.Token);
-        using (var authOk = await ReceiveJsonAsync(ws, cts.Token))
+        await SendJsonAsync(ws, new { type = "command", requestId = "r1", action = "player.pause" }, cts.Token);
+        var gotPauseResult = false;
+        for (var i = 0; i < 12 && !gotPauseResult; i++)
         {
-            Assert(authOk.RootElement.GetProperty("type").GetString() == "auth.ok", "Expected auth.ok");
-        }
+            using var frame = await ReceiveJsonAsync(ws, cts.Token);
+            // State broadcasts can race ahead of the command acknowledgement.
+            if (frame.RootElement.GetProperty("type").GetString() != "command.result" ||
+                frame.RootElement.GetProperty("requestId").GetString() != "r1")
+                continue;
 
+            Assert(frame.RootElement.GetProperty("ok").GetBoolean(), "Authenticated admin should be able to pause player.");
+            gotPauseResult = true;
+        }
+        Assert(gotPauseResult, "No command.result received for player.pause.");
+
+        // Room writes remain disabled unless explicitly enabled, even for an authenticated admin.
         await SendJsonAsync(ws, new { type = "command", requestId = "r3", action = "room.join" }, cts.Token);
-        using (var joinRes = await ReceiveJsonAsync(ws, cts.Token))
+        var gotJoinResult = false;
+        for (var i = 0; i < 12 && !gotJoinResult; i++)
         {
-            var resObj = joinRes.RootElement.GetProperty("result");
+            using var frame = await ReceiveJsonAsync(ws, cts.Token);
+            if (frame.RootElement.GetProperty("type").GetString() != "command.result" ||
+                frame.RootElement.GetProperty("requestId").GetString() != "r3")
+                continue;
+
+            var resObj = frame.RootElement.GetProperty("result");
             Assert(!resObj.GetProperty("ok").GetBoolean(), "Expected room.join result ok=false");
             Assert(resObj.GetProperty("code").GetString() == Clubdeck.Linux.Core.Rooms.CdpRoomManager.WriteDisabledCode,
                 "Expected WRITE_DISABLED_READONLY_PHASE code");
+            gotJoinResult = true;
         }
+        Assert(gotJoinResult, "No command.result received for room.join.");
 
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
     }
@@ -489,6 +530,11 @@ internal static class CloudPhase3Tests
 
             try
             {
+                var ctrl = app.Services.GetRequiredService<HeadlessPlayerController>();
+                const long listenerUserId = 900000003L;
+                const long unapprovedUserId = 900000099L;
+                ctrl.SetUserRole(listenerUserId, TelegramRole.Listener);
+
                 using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{httpPort}") };
 
                 // Unauthenticated -> 401
@@ -508,6 +554,34 @@ internal static class CloudPhase3Tests
                 Assert(roomsResp.StatusCode == HttpStatusCode.OK, $"Expected 200 on /api/v1/core/rooms, got {roomsResp.StatusCode}");
                 var roomsJson = await roomsResp.Content.ReadAsStringAsync();
                 Assert(roomsJson.Contains("Room Alpha", StringComparison.Ordinal), "Expected Room Alpha in /api/v1/core/rooms");
+
+                // A valid Telegram signature without an explicit allowlist role is not authorization.
+                http.DefaultRequestHeaders.Authorization = null;
+                http.DefaultRequestHeaders.Add("X-Telegram-Init-Data",
+                    CreateSignedTelegramInitData(DummyTestBotToken, unapprovedUserId, "Unapproved"));
+                var unapprovedResp = await http.GetAsync("/api/v1/core/status");
+                Assert(unapprovedResp.StatusCode == HttpStatusCode.Unauthorized,
+                    "Signed but unapproved Telegram user must not access Core status.");
+                http.DefaultRequestHeaders.Remove("X-Telegram-Init-Data");
+
+                // An explicitly authorized Listener may read Core status and rooms.
+                http.DefaultRequestHeaders.Add("X-Telegram-Init-Data",
+                    CreateSignedTelegramInitData(DummyTestBotToken, listenerUserId, "Listener"));
+                var listenerStatus = await http.GetAsync("/api/v1/core/status");
+                Assert(listenerStatus.StatusCode == HttpStatusCode.OK,
+                    "Authorized Listener should be able to read Core status.");
+                var listenerRooms = await http.GetAsync("/api/v1/core/rooms");
+                Assert(listenerRooms.StatusCode == HttpStatusCode.OK,
+                    "Authorized Listener should be able to read Core rooms.");
+
+                // The Telegram verification endpoint can trigger a message to the Admin chat: Admin only.
+                using var verifyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/core/bot-readonly-verify")
+                {
+                    Content = new StringContent("""{"command":"/status","deliverToTelegram":false}""", Encoding.UTF8, "application/json")
+                };
+                using var verifyResp = await http.SendAsync(verifyReq);
+                Assert(verifyResp.StatusCode == HttpStatusCode.Forbidden,
+                    "Authorized non-Admin user must not invoke bot-readonly-verify.");
             }
             finally
             {
@@ -1004,7 +1078,10 @@ internal static class CloudPhase3Tests
                 Directory.CreateDirectory(localDir);
                 await File.WriteAllBytesAsync(Path.Combine(localDir, "ws-live.wav"), new byte[] { 1, 2, 3 });
 
-                var adminInit = CreateSignedTelegramInitData(DummyTestBotToken, DummyAdminUserId, "AdminWS");
+                const long revocableUserId = 900000004L;
+                var player = app.Services.GetRequiredService<HeadlessPlayerController>();
+                player.SetUserRole(revocableUserId, TelegramRole.Admin);
+                var adminInit = CreateSignedTelegramInitData(DummyTestBotToken, revocableUserId, "AdminWS");
 
                 using var ws = new ClientWebSocket();
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -1060,6 +1137,24 @@ internal static class CloudPhase3Tests
                     }
                 }
                 Assert(sawLiveTrackAndProgress, "Did not receive real-time WebSocket state update with engine progress and live Clubhouse Hallway!");
+
+                // Revoking the Telegram role must invalidate the already-open socket immediately.
+                player.SetUserRole(revocableUserId, null);
+                await SendJsonAsync(ws, new { type = "ping" }, cts.Token);
+                using (var revoked = await ReceiveJsonAsync(ws, cts.Token))
+                {
+                    Assert(revoked.RootElement.GetProperty("type").GetString() == "auth.revoked",
+                        "A Telegram WebSocket must be rejected immediately after its role is revoked.");
+                }
+
+                var hub = app.Services.GetRequiredService<UnifiedWebSocketHub>();
+                await hub.BroadcastTopicAsync("state", "state", new { secret = "must-not-be-delivered" });
+                await SendJsonAsync(ws, new { type = "ping" }, cts.Token);
+                using (var blocked = await ReceiveJsonAsync(ws, cts.Token))
+                {
+                    Assert(blocked.RootElement.GetProperty("type").GetString() == "auth.required",
+                        "A revoked WebSocket must remain unauthenticated and unsubscribed.");
+                }
 
                 await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
             }

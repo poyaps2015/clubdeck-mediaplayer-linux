@@ -253,7 +253,10 @@ public sealed class HeadlessPlayerController : IAsyncDisposable, IDisposable
         };
     }
 
-    public TelegramRole? GetUserRole(long userId) => _botSettings.GetRole(userId);
+    public TelegramRole? GetUserRole(long userId)
+    {
+        lock (_sync) return _botSettings.GetRole(userId);
+    }
 
     public void SetUserRole(long userId, TelegramRole? role)
     {
@@ -269,7 +272,7 @@ public sealed class HeadlessPlayerController : IAsyncDisposable, IDisposable
     {
         var identity = ValidateMiniAppInitData(initData);
         if (identity is null) return null;
-        var role = _botSettings.GetRole(identity.UserId);
+        var role = GetUserRole(identity.UserId);
         if (role is null) return null;
         var wsRole = role.Value switch
         {

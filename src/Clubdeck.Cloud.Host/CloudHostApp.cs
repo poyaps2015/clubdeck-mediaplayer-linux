@@ -94,6 +94,7 @@ public static class CloudHostApp
         player.ConfigureTelegramWebhook(webhookUrl, webhookPath, webhookSecret);
 
         wsHub.StateProvider = player.BuildWebSocketStateSnapshot;
+        wsHub.TelegramRoleProvider = player.GetUserRole;
         wsHub.CommandHandler = async cmd =>
         {
             var action = cmd.Action.ToLowerInvariant();
@@ -234,7 +235,9 @@ public static class CloudHostApp
         app.MapGet("/healthz", async (CloudLifecycleSupervisor sup, HttpContext ctx) =>
         {
             var snap = await sup.GetHealthSnapshotAsync(ctx.RequestAborted);
-            return Results.Ok(snap);
+            // Public platform probes need only a liveness/readiness signal. Do not expose
+            // Clubhouse authentication, room counts, process state, audio devices, or bot state.
+            return Results.Ok(new { status = snap.Status });
         });
 
         // 2. Unified WebSocket endpoint (/ws)
@@ -299,7 +302,7 @@ public static class CloudHostApp
         // 5. Read-only Core endpoints (authorized via Bearer WS token OR Telegram initData HMAC; zero secrets returned)
         app.MapGet("/api/v1/core/status", async (HttpContext ctx, ClubdeckCdpAdapter cdpAdapter, IRoomManager rm, HeadlessPlayerController ctrl, UnifiedWebSocketHub hub) =>
         {
-            if (!IsAuthorizedForCoreApi(ctx, ctrl, hub))
+            if (GetCoreApiRole(ctx, ctrl, hub) is null)
                 return Results.Unauthorized();
 
             var appStatus = await cdpAdapter.GetApplicationStatusAsync(ctx.RequestAborted);
@@ -314,7 +317,7 @@ public static class CloudHostApp
 
         app.MapGet("/api/v1/core/rooms", async (HttpContext ctx, IRoomManager rm, HeadlessPlayerController ctrl, UnifiedWebSocketHub hub) =>
         {
-            if (!IsAuthorizedForCoreApi(ctx, ctrl, hub))
+            if (GetCoreApiRole(ctx, ctrl, hub) is null)
                 return Results.Unauthorized();
 
             var rooms = await rm.DiscoverRoomsAsync(ctx.RequestAborted);
@@ -323,8 +326,11 @@ public static class CloudHostApp
 
         app.MapPost("/api/v1/core/bot-readonly-verify", async (HttpContext ctx, HeadlessPlayerController ctrl, UnifiedWebSocketHub hub) =>
         {
-            if (!IsAuthorizedForCoreApi(ctx, ctrl, hub))
+            var role = GetCoreApiRole(ctx, ctrl, hub);
+            if (role is null)
                 return Results.Unauthorized();
+            if (role != TelegramRole.Admin)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
 
             using var doc = await System.Text.Json.JsonDocument.ParseAsync(ctx.Request.Body, cancellationToken: ctx.RequestAborted);
             var cmd = doc.RootElement.TryGetProperty("command", out var c) ? c.GetString() ?? "" : "";
@@ -417,22 +423,24 @@ public static class CloudHostApp
         return request;
     }
 
-    private static bool IsAuthorizedForCoreApi(HttpContext ctx, HeadlessPlayerController ctrl, UnifiedWebSocketHub hub)
+    private static TelegramRole? GetCoreApiRole(HttpContext ctx, HeadlessPlayerController ctrl, UnifiedWebSocketHub hub)
     {
         var authHeader = ctx.Request.Headers.Authorization.ToString();
         if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
             var token = authHeader["Bearer ".Length..].Trim();
-            if (hub.ValidateBearerToken(token)) return true;
+            // The configured server access token is an explicit administrative credential.
+            if (hub.ValidateBearerToken(token)) return TelegramRole.Admin;
         }
 
         var initData = ctx.Request.Headers["X-Telegram-Init-Data"].ToString();
-        if (!string.IsNullOrWhiteSpace(initData))
-        {
-            var identity = ctrl.ValidateMiniAppInitData(initData);
-            if (identity is not null) return true;
-        }
+        if (string.IsNullOrWhiteSpace(initData)) return null;
 
-        return false;
+        var identity = ctrl.ValidateMiniAppInitData(initData);
+        if (identity is null) return null;
+
+        // A valid Telegram signature proves identity, not authorization.
+        // Require an explicit role assignment and return that role to the endpoint.
+        return ctrl.GetUserRole(identity.UserId);
     }
 }

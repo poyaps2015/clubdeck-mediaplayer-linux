@@ -240,9 +240,8 @@ internal static class CloudPhase3Tests
                 Assert(healthResp.StatusCode == HttpStatusCode.OK, $"Expected 200 on /healthz, got {healthResp.StatusCode}");
                 using var healthDoc = JsonDocument.Parse(await healthResp.Content.ReadAsStringAsync());
                 Assert(healthDoc.RootElement.GetProperty("status").GetString() == "ok", "Expected health status 'ok'");
-                Assert(healthDoc.RootElement.GetProperty("cdpReachable").GetBoolean(), "Expected cdpReachable=true");
-                Assert(healthDoc.RootElement.GetProperty("hallwayRoomCount").GetInt32() == 4, "Expected hallwayRoomCount=4");
-                Assert(healthDoc.RootElement.GetProperty("selectedAudioSink").GetString() == "clubdeck_player", "Expected selectedAudioSink=clubdeck_player");
+                Assert(healthDoc.RootElement.EnumerateObject().Count() == 1,
+                    "Public /healthz must expose only the status field and no runtime or Clubhouse details.");
 
                 var indexResp = await http.GetAsync("/");
                 Assert(indexResp.StatusCode == HttpStatusCode.OK, $"Expected 200 on /, got {indexResp.StatusCode}");

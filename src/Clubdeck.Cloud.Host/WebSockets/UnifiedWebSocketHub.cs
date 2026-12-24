@@ -38,6 +38,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
     public Func<object>? StateProvider { get; set; }
     public Func<UnifiedWsCommand, Task<object>>? CommandHandler { get; set; }
     public Func<string, (string WsRole, string AppRole, long UserId)?>? TelegramInitDataAuthenticator { get; set; }
+    public Func<long, TelegramRole?>? TelegramRoleProvider { get; set; }
 
     public int ConnectedClients => _clients.Values.Count(c => !c.IsSelfTest);
     public string AccessToken => _accessToken;
@@ -127,7 +128,8 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
 
         var tasks = _clients.Values
             .Where(c => c.Socket.State == WebSocketState.Open &&
-                        c.Topics.Contains(topic))
+                        c.HasTopic(topic) &&
+                        c.RefreshTelegramAuthorization(TelegramRoleProvider))
             .Select(c => SendSafeAsync(c, envelope));
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -172,6 +174,15 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
         {
             var root = doc.RootElement;
             var type = GetStr(root, "type").ToLowerInvariant();
+
+            // Re-check Telegram authorization on every inbound frame. Role removal takes
+            // effect without waiting for the client to disconnect or reconnect.
+            if (client.Authenticated && client.UserId > 0 &&
+                !client.RefreshTelegramAuthorization(TelegramRoleProvider))
+            {
+                await SendAsync(client, new { type = "auth.revoked", ok = false, error = "Telegram access has been revoked." }, ct);
+                return;
+            }
 
             // No application data, subscriptions, diagnostics, or commands are available
             // until a valid Telegram identity or bearer token has been verified.
@@ -221,7 +232,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                         else
                         {
                             client.Authenticated = false;
-                            client.Topics.Clear();
+                            client.ClearTopics();
                             client.Role = "viewer";
                             client.AppRole = "Listener";
                             client.UserId = 0;
@@ -231,7 +242,7 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                     else
                     {
                         client.Authenticated = false;
-                        client.Topics.Clear();
+                        client.ClearTopics();
                         client.Role = "viewer";
                         client.AppRole = "Listener";
                         client.UserId = 0;
@@ -241,17 +252,18 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
                 }
 
                 case "subscribe":
-                    client.Topics.Clear();
+                    var requestedTopics = new List<string>();
                     if (root.TryGetProperty("topics", out var topics) && topics.ValueKind == JsonValueKind.Array)
                     {
                         foreach (var t in topics.EnumerateArray())
                         {
                             if (t.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(t.GetString()))
-                                client.Topics.Add(t.GetString()!.Trim().ToLowerInvariant());
+                                requestedTopics.Add(t.GetString()!.Trim().ToLowerInvariant());
                         }
                     }
-                    await SendAsync(client, new { type = "subscribed", topics = client.Topics.ToArray() }, ct);
-                    if (client.Topics.Contains("state") && StateProvider is not null)
+                    client.SetTopics(requestedTopics);
+                    await SendAsync(client, new { type = "subscribed", topics = client.GetTopics() }, ct);
+                    if (client.HasTopic("state") && StateProvider is not null)
                     {
                         await SendAsync(client, new { type = "state", at = DateTimeOffset.UtcNow, data = StateProvider() }, ct);
                     }
@@ -399,6 +411,8 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
 
     private sealed class WsSession : IDisposable
     {
+        private readonly object _sync = new();
+        private readonly HashSet<string> _topics = new(StringComparer.OrdinalIgnoreCase);
         public string Id { get; }
         public WebSocket Socket { get; }
         public bool IsSelfTest { get; }
@@ -406,7 +420,6 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
         public string Role { get; set; } = "viewer";
         public string AppRole { get; set; } = "Listener";
         public long UserId { get; set; }
-        public HashSet<string> Topics { get; } = new(StringComparer.OrdinalIgnoreCase);
         public SemaphoreSlim SendGate { get; } = new(1, 1);
 
         public WsSession(string id, WebSocket socket, bool isSelfTest)
@@ -414,6 +427,58 @@ public sealed class UnifiedWebSocketHub : IAsyncDisposable
             Id = id;
             Socket = socket;
             IsSelfTest = isSelfTest;
+        }
+
+        public void SetTopics(IEnumerable<string> topics)
+        {
+            lock (_sync)
+            {
+                _topics.Clear();
+                foreach (var topic in topics) _topics.Add(topic);
+            }
+        }
+
+        public string[] GetTopics()
+        {
+            lock (_sync) return _topics.ToArray();
+        }
+
+        public bool HasTopic(string topic)
+        {
+            lock (_sync) return _topics.Contains(topic);
+        }
+
+        public void ClearTopics()
+        {
+            lock (_sync) _topics.Clear();
+        }
+
+        public bool RefreshTelegramAuthorization(Func<long, TelegramRole?>? roleProvider)
+        {
+            lock (_sync)
+            {
+                if (!Authenticated) return false;
+                if (UserId <= 0) return true; // Server bearer-token session.
+                var role = roleProvider?.Invoke(UserId);
+                if (role is null)
+                {
+                    Authenticated = false;
+                    Role = "viewer";
+                    AppRole = "Listener";
+                    UserId = 0;
+                    _topics.Clear();
+                    return false;
+                }
+
+                Role = role.Value switch
+                {
+                    TelegramRole.Admin => "admin",
+                    TelegramRole.Dj => "dj",
+                    _ => "viewer"
+                };
+                AppRole = role.Value.ToString();
+                return true;
+            }
         }
 
         public void Dispose() => SendGate.Dispose();
